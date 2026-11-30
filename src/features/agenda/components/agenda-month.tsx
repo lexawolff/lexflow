@@ -244,67 +244,19 @@ function shiftDate(
   );
 }
 
-function getMonthGridDates(
-  monthKey:
-    string,
-): string[] {
-  const [
-    year,
-    month,
-  ] =
-    monthKey
-      .split("-")
-      .map(
-        Number,
-      );
+// "30 de nov. a 10 de jan." (período da visão a partir de hoje).
+function formatPeriod(
+  startKey: string,
+  endKey: string,
+): string {
+  const format = (dateKey: string) =>
+    new Intl.DateTimeFormat("pt-BR", {
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    }).format(new Date(`${dateKey}T12:00:00.000Z`));
 
-  const firstDate =
-    new Date(
-      Date.UTC(
-        year,
-        month -
-        1,
-        1,
-        12,
-      ),
-    );
-
-  const mondayOffset =
-    (
-      firstDate.getUTCDay() +
-      6
-    ) %
-    7;
-
-  const firstDateKey =
-    `${year}-${String(
-      month,
-    ).padStart(
-      2,
-      "0",
-    )}-01`;
-
-  const start =
-    shiftDate(
-      firstDateKey,
-      -mondayOffset,
-    );
-
-  return Array.from(
-    {
-      length:
-        42,
-    },
-
-    (
-      _,
-      index,
-    ) =>
-      shiftDate(
-        start,
-        index,
-      ),
-  );
+  return `${format(startKey)} a ${format(endKey)}`;
 }
 
 function formatMonth(
@@ -713,13 +665,30 @@ export function AgendaMonth({
   const gridDates =
     useMemo(
       () =>
-        getMonthGridDates(
-          data.monthKey,
+        Array.from(
+          { length: 42 },
+          (_, index) =>
+            shiftDate(
+              data.gridStartKey,
+              index,
+            ),
         ),
       [
-        data.monthKey,
+        data.gridStartKey,
       ],
     );
+
+  const isWeeksView =
+    data.view === "weeks";
+
+  // Dias que contam nos totais: o mês escolhido ou, a partir de hoje, o período exibido.
+  function isInPeriod(
+    dateKey: string,
+  ) {
+    return isWeeksView
+      ? dateKey >= data.todayKey && dateKey < data.gridEndKey
+      : dateKey.startsWith(data.monthKey);
+  }
 
   const normalizedSearch =
     search
@@ -907,10 +876,10 @@ export function AgendaMonth({
       (
         task,
       ) =>
-        getTaskDateKey(
-          task,
-        ).startsWith(
-          data.monthKey,
+        isInPeriod(
+          getTaskDateKey(
+            task,
+          ),
         ),
     );
 
@@ -989,12 +958,6 @@ export function AgendaMonth({
   const overdueTasks =
     data.overdueTasks;
 
-  const currentMonth =
-    data.todayKey.slice(
-      0,
-      7,
-    );
-
   const hasFilters =
     Boolean(
       search.trim() ||
@@ -1055,13 +1018,16 @@ export function AgendaMonth({
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t bg-muted/10 px-5 py-3 text-xs text-muted-foreground sm:px-6">
             <span>
-              Mês em exibição:{" "}
+              {isWeeksView ? "Período em exibição:" : "Mês em exibição:"}{" "}
               <strong className="font-medium text-foreground">
-                {
-                  formatMonth(
-                    data.monthKey,
-                  )
-                }
+                {isWeeksView
+                  ? formatPeriod(
+                      data.todayKey,
+                      shiftDate(data.gridEndKey, -1),
+                    )
+                  : formatMonth(
+                      data.monthKey,
+                    )}
               </strong>
             </span>
 
@@ -1091,7 +1057,11 @@ export function AgendaMonth({
             value={
               pendingCount
             }
-            description="Tarefas ainda abertas no mês"
+            description={
+              isWeeksView
+                ? "Tarefas ainda abertas nas próximas semanas"
+                : "Tarefas ainda abertas no mês"
+            }
             icon={
               <Clock3 className="size-5" />
             }
@@ -1127,7 +1097,11 @@ export function AgendaMonth({
             value={
               completedCount
             }
-            description="Tarefas encerradas no mês"
+            description={
+              isWeeksView
+                ? "Tarefas encerradas nas próximas semanas"
+                : "Tarefas encerradas no mês"
+            }
             icon={
               <CheckCircle2 className="size-5" />
             }
@@ -1202,11 +1176,19 @@ export function AgendaMonth({
           <div className="flex flex-col gap-4 border-b bg-muted/20 px-4 py-4 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/agenda?month=${shiftMonth(
-                  data.monthKey,
-                  -1,
-                )}`}
-                aria-label="Mês anterior"
+                href={`/agenda?month=${
+                  isWeeksView
+                    ? data.monthKey
+                    : shiftMonth(
+                        data.monthKey,
+                        -1,
+                      )
+                }`}
+                aria-label={
+                  isWeeksView
+                    ? "Mês atual completo"
+                    : "Mês anterior"
+                }
                 className="flex size-9 items-center justify-center rounded-xl border bg-background transition hover:bg-muted"
               >
                 <ChevronLeft className="size-4" />
@@ -1214,11 +1196,11 @@ export function AgendaMonth({
 
               <div className="min-w-44 px-2 text-center">
                 <p className="font-semibold">
-                  {
-                    formatMonth(
-                      data.monthKey,
-                    )
-                  }
+                  {isWeeksView
+                    ? "Próximas semanas"
+                    : formatMonth(
+                        data.monthKey,
+                      )}
                 </p>
               </div>
 
@@ -1233,8 +1215,7 @@ export function AgendaMonth({
                 <ChevronRight className="size-4" />
               </Link>
 
-              {data.monthKey !==
-                currentMonth ? (
+              {!isWeeksView ? (
                 <Link
                   href="/agenda"
                   className="ml-1 inline-flex h-9 items-center rounded-xl border bg-background px-3 text-sm font-medium transition hover:bg-muted"
@@ -1516,9 +1497,12 @@ export function AgendaMonth({
                       );
 
                     const isSelectedMonth =
-                      dateKey.startsWith(
-                        data.monthKey,
-                      );
+                      isWeeksView
+                        ? dateKey >=
+                          data.todayKey
+                        : dateKey.startsWith(
+                            data.monthKey,
+                          );
 
                     const isToday =
                       dateKey ===

@@ -332,23 +332,45 @@ const taskSelect = {
  */
 export function getAgendaGrid(
   requestedMonth?: string,
-) {
+): {
+  view: "weeks" | "month";
+  monthKey: string;
+  gridStartKey: string;
+  gridEndKey: string;
+} {
   const todayKey =
     getSaoPauloDateKey();
 
-  const monthKey =
+  if (
     requestedMonth &&
     isValidMonthKey(
       requestedMonth,
     )
-      ? requestedMonth
-      : todayKey.slice(0, 7);
+  ) {
+    return {
+      view: "month",
+      monthKey: requestedMonth,
+      ...getMonthGridRange(
+        requestedMonth,
+      ),
+    };
+  }
+
+  // Sem mês escolhido: da segunda-feira desta semana até 6 semanas depois.
+  const weekday =
+    new Date(`${todayKey}T12:00:00.000Z`).getUTCDay();
+
+  const gridStartKey =
+    shiftDateKey(
+      todayKey,
+      -((weekday + 6) % 7),
+    );
 
   return {
-    monthKey,
-    ...getMonthGridRange(
-      monthKey,
-    ),
+    view: "weeks",
+    monthKey: todayKey.slice(0, 7),
+    gridStartKey,
+    gridEndKey: shiftDateKey(gridStartKey, 42),
   };
 }
 
@@ -361,26 +383,14 @@ export async function getAgendaData(
   const todayKey =
     getSaoPauloDateKey();
 
-  const currentMonth =
-    todayKey.slice(
-      0,
-      7,
-    );
-
-  const monthKey =
-    requestedMonth &&
-    isValidMonthKey(
-      requestedMonth,
-    )
-      ? requestedMonth
-      : currentMonth;
-
   const {
+    view,
+    monthKey,
     gridStartKey,
     gridEndKey,
   } =
-    getMonthGridRange(
-      monthKey,
+    getAgendaGrid(
+      requestedMonth,
     );
 
   const gridStart =
@@ -647,6 +657,12 @@ export async function getAgendaData(
     todayKey,
 
     monthKey,
+
+    view,
+
+    gridStartKey,
+
+    gridEndKey,
 
     tasks:
       tasks.map(

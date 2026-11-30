@@ -202,3 +202,21 @@ test('agenda: total real de atrasadas e quadro "Hoje" independentes do mês exib
   const countQuery = queries.find((entry) => entry.count).count;
   assert.deepEqual(plain(countQuery.status.notIn), [TaskStatus.CONCLUIDA, TaskStatus.CANCELADA]);
 });
+
+test('agenda: sem mês escolhido, a grade começa na semana atual; com mês, mostra o mês completo', () => {
+  const { getAgendaGrid } = load('features/agenda/services/get-agenda-data.ts', ['getAgendaGrid']);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const day = (key) => new Date(`${key}T12:00:00Z`);
+  const weeks = plain(getAgendaGrid());
+  assert.equal(weeks.view, 'weeks');
+  assert.equal(day(weeks.gridStartKey).getUTCDay(), 1, 'começa numa segunda-feira');
+  const offset = (day(today) - day(weeks.gridStartKey)) / 86400000;
+  assert.ok(offset >= 0 && offset < 7, 'hoje está na primeira linha');
+  assert.equal((day(weeks.gridEndKey) - day(weeks.gridStartKey)) / 86400000, 42, '6 semanas');
+
+  const month = plain(getAgendaGrid('2027-03'));
+  assert.deepEqual([month.view, month.monthKey, month.gridStartKey, month.gridEndKey], ['month', '2027-03', '2027-03-01', '2027-04-12']);
+  const april = plain(getAgendaGrid('2027-04'));
+  assert.deepEqual([april.gridStartKey, april.gridEndKey], ['2027-03-29', '2027-05-10'], 'abril começa numa quinta: a grade parte da segunda anterior');
+  assert.equal(plain(getAgendaGrid('março')).view, 'weeks', 'mês inválido volta à semana atual');
+});

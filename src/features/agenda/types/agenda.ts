@@ -49,6 +49,16 @@ export type AgendaData = {
 
   monthKey: string;
 
+  /*
+   * "weeks": a partir da semana atual (hoje na primeira linha), quando
+   * nenhum mês foi escolhido; "month": o mês escolhido, completo.
+   */
+  view: "weeks" | "month";
+
+  // Período da grade: 42 dias a partir da segunda-feira (fim exclusivo).
+  gridStartKey: string;
+  gridEndKey: string;
+
   clients: AgendaClientOption[];
 
   tasks: AgendaTask[];
