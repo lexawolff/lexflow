@@ -15,6 +15,10 @@ import {
 } from "../actions/password-recovery";
 
 import {
+  CaptchaField,
+} from "./captcha-field";
+
+import {
   authButtonClass,
   authErrorClass,
   authLabelClass,
@@ -79,6 +83,8 @@ export function RequestPasswordResetForm() {
           />
         </div>
       </div>
+
+      <CaptchaField />
 
       {state.error ? (
         <div

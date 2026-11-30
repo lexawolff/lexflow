@@ -17,6 +17,12 @@ import {
 } from "../lib/auth-error-message";
 
 import {
+  isCaptchaError,
+  isCaptchaMissing,
+  readCaptchaToken,
+} from "../lib/captcha";
+
+import {
   newPasswordFormSchema,
   requestPasswordResetSchema,
 } from "../schemas/auth-schema";
@@ -54,6 +60,15 @@ export async function requestPasswordResetAction(
     };
   }
 
+  const captchaToken = readCaptchaToken(formData);
+
+  if (isCaptchaMissing(captchaToken)) {
+    return {
+      error: authErrorMessage({ code: "captcha_failed" }, ""),
+      sent: false,
+    };
+  }
+
   const supabase = await createClient();
   const origin = await getAppOrigin();
 
@@ -62,6 +77,7 @@ export async function requestPasswordResetAction(
       parsed.data.email,
       {
         redirectTo: `${origin}/auth/callback?next=/redefinir-senha`,
+        captchaToken,
       },
     );
 
@@ -71,9 +87,10 @@ export async function requestPasswordResetAction(
       error.code ?? error.status ?? "sem código",
     );
 
-    // Limite de envio é o único erro mostrado; os demais não revelam
-    // se o e-mail existe.
+    // Limite de envio e verificação de segurança são os únicos erros
+    // mostrados; os demais não revelam se o e-mail existe.
     if (
+      isCaptchaError(error) ||
       error.status === 429 ||
       error.code === "over_email_send_rate_limit" ||
       error.code === "over_request_rate_limit"

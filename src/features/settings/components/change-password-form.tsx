@@ -18,6 +18,10 @@ import {
   changePasswordAction,
 } from "../actions/change-password";
 
+import {
+  CaptchaField,
+} from "@/features/auth/components/captcha-field";
+
 const inputClass =
   "h-10 w-full rounded-xl border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
 
@@ -137,6 +141,10 @@ export function ChangePasswordForm() {
             required
             className={inputClass}
           />
+        </div>
+
+        <div className="md:col-span-3 md:max-w-sm">
+          <CaptchaField />
         </div>
 
         <div className="flex flex-col gap-3 md:col-span-3 md:flex-row md:items-center md:justify-between">

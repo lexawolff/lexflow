@@ -19,6 +19,16 @@ import {
 } from "../lib/signup";
 
 import {
+  authErrorMessage,
+} from "../lib/auth-error-message";
+
+import {
+  isCaptchaError,
+  isCaptchaMissing,
+  readCaptchaToken,
+} from "../lib/captcha";
+
+import {
   loginSchema,
 } from "../schemas/auth-schema";
 
@@ -56,6 +66,16 @@ export async function loginAction(
     };
   }
 
+  const captchaToken =
+    readCaptchaToken(formData);
+
+  if (isCaptchaMissing(captchaToken)) {
+    return {
+      error:
+        authErrorMessage({ code: "captcha_failed" }, ""),
+    };
+  }
+
   const supabase =
     await createClient();
 
@@ -69,7 +89,18 @@ export async function loginAction(
 
       password:
         parsed.data.password,
+
+      options: {
+        captchaToken,
+      },
     });
+
+  if (isCaptchaError(error)) {
+    return {
+      error:
+        authErrorMessage(error, ""),
+    };
+  }
 
   if (
     error?.code ===

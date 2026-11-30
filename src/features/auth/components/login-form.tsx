@@ -15,6 +15,10 @@ import {
   type LoginState,
 } from "../actions/login";
 
+import {
+  CaptchaField,
+} from "./captcha-field";
+
 const initialState: LoginState =
   {
     error: null,
@@ -81,6 +85,8 @@ export function LoginForm() {
           />
         </div>
       </div>
+
+      <CaptchaField />
 
       {state.error ? (
         <div

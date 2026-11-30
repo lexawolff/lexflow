@@ -22,6 +22,12 @@ import {
 } from "@/features/auth/lib/auth-error-message";
 
 import {
+  isCaptchaError,
+  isCaptchaMissing,
+  readCaptchaToken,
+} from "@/features/auth/lib/captcha";
+
+import {
   changePasswordSchema,
 } from "@/features/auth/schemas/auth-schema";
 
@@ -54,6 +60,15 @@ export async function changePasswordAction(
     };
   }
 
+  const captchaToken = readCaptchaToken(formData);
+
+  if (isCaptchaMissing(captchaToken)) {
+    return {
+      success: false,
+      error: authErrorMessage({ code: "captcha_failed" }, ""),
+    };
+  }
+
   /*
    * Confere a senha atual com um cliente descartável, sem cookies:
    * a verificação não substitui a sessão do navegador.
@@ -74,13 +89,14 @@ export async function changePasswordAction(
     await verifier.auth.signInWithPassword({
       email: user.email,
       password: parsed.data.currentPassword,
+      options: { captchaToken },
     });
 
   if (verifyError) {
     return {
       success: false,
       error:
-        verifyError.status === 429
+        verifyError.status === 429 || isCaptchaError(verifyError)
           ? authErrorMessage(verifyError, "")
           : "Senha atual incorreta.",
     };

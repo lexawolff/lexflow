@@ -226,7 +226,7 @@ test('novo link e cancelamento: só no próprio escritório, só convites aberto
 });
 
 // ---------- Aceite pelo link (rota pública) ----------
-function setupAccept({ invitation, users = [], createUserError = null, plan = false, members = 0 } = {}) {
+function setupAccept({ invitation, users = [], createUserError = null, plan = false, members = 0, env = {} } = {}) {
   const token = inv.generateInvitationToken().token;
   const invitations = invitation ? [{ id: 'inv-1', workspaceId: 'w1', email: 'novo@x.com', role: 'INTERN', tokenHash: sha256(token), invitedByUserId: 'u-owner', expiresAt: new Date(Date.now() + DAY), acceptedAt: null, revokedAt: null, ...invitation }] : [];
   const { db, state } = makeDb({ users, invitations, plan, members });
@@ -242,6 +242,7 @@ function setupAccept({ invitation, users = [], createUserError = null, plan = fa
     getInvitationStatus: inv.getInvitationStatus, hashInvitationToken: inv.hashInvitationToken,
     invitationUnavailableMessage: inv.invitationUnavailableMessage, isWellFormedInvitationToken: inv.isWellFormedInvitationToken,
     authErrorMessage, acceptInvitationSchema: schemas.acceptInvitationSchema,
+    ...load('features/auth/lib/captcha.ts', ['readCaptchaToken', 'isCaptchaMissing'], { process: { env } }),
     isTeamFullForNewMember: capacity.isTeamFullForNewMember, TEAM_FULL_ON_ACCEPT_MESSAGE: capacity.TEAM_FULL_ON_ACCEPT_MESSAGE,
     LEGAL_VERSION: '1.0',
   });
@@ -264,7 +265,7 @@ test('aceite: sucesso cria conta com e-mail e função do convite, marca aceito 
   assert.ok(Date.now() - new Date(state.users.at(-1).termsAcceptedAt).getTime() < 60_000, 'data do aceite registrada');
   assert.deepEqual(normalized(state.memberships), [{ userId: 'auth-uuid-1', workspaceId: 'w1', role: 'INTERN' }]);
   assert.ok(state.invitations[0].acceptedAt);
-  assert.deepEqual(normalized(calls.signIn), [{ email: 'novo@x.com', password: 'senhaForte123' }]);
+  assert.deepEqual(normalized(calls.signIn), [{ email: 'novo@x.com', password: 'senhaForte123', options: {} }], 'sem CAPTCHA configurado, nenhum token');
   assert.equal(calls.deleteUser.length, 0);
 });
 
@@ -415,4 +416,16 @@ test('limite: com vaga, o convite é aceito normalmente', async () => {
   const { accept, state } = setupAccept({ invitation: {}, plan: true, members: 4 });
   await assert.rejects(accept(validForm), (error) => error.url === '/dashboard');
   assert.equal(state.memberships.length, 5);
+});
+
+test('aceite com CAPTCHA: sem a verificação, nenhuma conta é criada; com ela, o token vai ao login', async () => {
+  const env = { NEXT_PUBLIC_TURNSTILE_SITE_KEY: '0x4AAAAAAAteste' };
+  const missing = setupAccept({ invitation: {}, env });
+  const result = await missing.accept(validForm);
+  assert.match(result.error, /verificação de segurança/);
+  assert.equal(missing.calls.createUser.length, 0);
+
+  const ok = setupAccept({ invitation: {}, env });
+  await assert.rejects(ok.accept({ ...validForm, captchaToken: 'token-ok' }), (error) => error.url === '/dashboard');
+  assert.equal(ok.calls.signIn[0].options.captchaToken, 'token-ok');
 });

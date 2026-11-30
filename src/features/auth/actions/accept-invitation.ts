@@ -41,6 +41,11 @@ import {
 } from "../lib/auth-error-message";
 
 import {
+  isCaptchaMissing,
+  readCaptchaToken,
+} from "../lib/captcha";
+
+import {
   acceptInvitationSchema,
 } from "../schemas/auth-schema";
 
@@ -87,6 +92,13 @@ export async function acceptInvitationAction(
     name,
     password,
   } = parsed.data;
+
+  // Conferida antes de criar a conta: sem ela, o login ao final falharia.
+  const captchaToken = readCaptchaToken(formData);
+
+  if (isCaptchaMissing(captchaToken)) {
+    return { error: authErrorMessage({ code: "captcha_failed" }, "") };
+  }
 
   const invitation =
     await prisma.workspaceInvitation.findUnique({
@@ -232,6 +244,7 @@ export async function acceptInvitationAction(
     await supabase.auth.signInWithPassword({
       email: invitation.email,
       password,
+      options: { captchaToken },
     });
 
   if (loginError) {

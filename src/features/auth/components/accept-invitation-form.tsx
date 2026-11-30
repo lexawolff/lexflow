@@ -18,6 +18,10 @@ import {
 } from "./accept-terms-field";
 
 import {
+  CaptchaField,
+} from "./captcha-field";
+
+import {
   authButtonClass,
   authErrorClass,
   authInputClass,
@@ -133,6 +137,8 @@ export function AcceptInvitationForm({
       </div>
 
       <AcceptTermsField />
+
+      <CaptchaField />
 
       {state.error ? (
         <div

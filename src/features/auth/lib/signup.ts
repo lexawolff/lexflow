@@ -41,12 +41,16 @@ import {
   signupMetadataSchema,
 } from "../schemas/auth-schema";
 
+import {
+  getCaptchaSiteKey,
+} from "./captcha";
+
 /*
  * Cadastro público de escritórios.
  *
  * - Desenvolvimento: ligado por padrão (SIGNUP_ENABLED="false" desliga).
- * - Produção: desligado até SIGNUP_ENABLED="true". Serve também como
- *   botão de emergência em caso de abuso.
+ * - Produção: desligado até SIGNUP_ENABLED="true", e só abre com o CAPTCHA
+ *   configurado. Serve também como botão de emergência em caso de abuso.
  */
 export function isSignupEnabled(): boolean {
   const flag = process.env.SIGNUP_ENABLED;
@@ -59,9 +63,9 @@ export function isSignupEnabled(): boolean {
     return true;
   }
 
-  // Produção: só abre com a variável ligada E com os Termos e a
-  // Política preenchidos (sem campos entre colchetes).
-  return flag === "true" && isLegalInfoComplete();
+  // Produção: só abre com a variável ligada, com os Termos e a Política
+  // preenchidos (sem campos entre colchetes) e com o CAPTCHA configurado.
+  return flag === "true" && isLegalInfoComplete() && getCaptchaSiteKey() !== null;
 }
 
 /*

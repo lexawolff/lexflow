@@ -31,6 +31,9 @@ const keyedHash = (purpose, value) => `${purpose}|${value}`;
 const { BRAZIL_STATES } = load('features/clients/constants.ts', ['BRAZIL_STATES']);
 const schemas = load('features/auth/schemas/auth-schema.ts', ['signUpSchema', 'signupMetadataSchema', 'requestPasswordResetSchema', 'loginSchema'], { z, BRAZIL_STATES, ...documents });
 const { authErrorMessage } = load('features/auth/lib/auth-error-message.ts', ['authErrorMessage']);
+// Módulo do CAPTCHA com as variáveis de ambiente de cada teste.
+const captchaLib = (env = {}) => load('features/auth/lib/captcha.ts', ['CAPTCHA_FIELD', 'getCaptchaSiteKey', 'readCaptchaToken', 'isCaptchaMissing', 'isCaptchaError'], { process: { env } });
+const CAPTCHA_ENV = { NEXT_PUBLIC_TURNSTILE_SITE_KEY: '0x4AAAAAAAteste' };
 const validation = load('features/auth/lib/signup-validation.ts', ['getSignUpFieldErrors', 'SIGN_UP_FIELDS', 'SIGN_UP_STEPS', 'getSignUpStepIndex'], { signUpSchema: schemas.signUpSchema });
 const redirectTo = (url) => { throw Object.assign(new Error('NEXT_REDIRECT'), { url }); };
 
@@ -82,6 +85,7 @@ function loadSignupLib(env, db, legalComplete = true, adminUpdates = [], adminDe
   return load('features/auth/lib/signup.ts', ['isSignupEnabled', 'isDevConfirmationLinkEnabled', 'buildWorkspaceSlug', 'provisionSignupAccount', 'refreshSessionAfterSignup', 'SIGNUP_REJECTED_MESSAGE'], {
     process: { env }, randomBytes, UserRole, prisma: db, signupMetadataSchema: schemas.signupMetadataSchema,
     isLegalInfoComplete: () => legalComplete,
+    getCaptchaSiteKey: captchaLib(env).getCaptchaSiteKey,
     ...documents, decryptSecret, keyedHash, getTrialEndsAt: trial.getTrialEndsAt, LEGAL_CONTACT_EMAIL: 'contato@lexflowjuridico.com.br',
     createAdminClient: () => ({ auth: { admin: {
       updateUserById: async (id, attributes) => { adminUpdates.push({ id, attributes }); return { error: null }; },
@@ -96,13 +100,15 @@ const confirmedUser = (overrides = {}) => ({
 });
 
 // ---------- Regras do cadastro ----------
-test('cadastro: ligado em desenvolvimento, fechado em produção até SIGNUP_ENABLED="true"', () => {
+test('cadastro: ligado em desenvolvimento, fechado em produção até SIGNUP_ENABLED="true" e com CAPTCHA', () => {
   const cases = [
     [{ NODE_ENV: 'development' }, true],
     [{ NODE_ENV: 'development', SIGNUP_ENABLED: 'false' }, false],
     [{ NODE_ENV: 'production' }, false],
-    [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'true' }, true],
-    [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'true' }, false, false],
+    [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'true', ...CAPTCHA_ENV }, true],
+    [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'true' }, false],
+    [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'true', NEXT_PUBLIC_TURNSTILE_SITE_KEY: '  ' }, false],
+    [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'true', ...CAPTCHA_ENV }, false, false],
     [{ NODE_ENV: 'production', SIGNUP_ENABLED: 'yes' }, false],
   ];
   for (const [env, expected, legalComplete = true] of cases) {
@@ -167,7 +173,7 @@ test('acesso simultâneo (link + login): o segundo vê a conta criada pelo prime
 });
 
 // ---------- Ação de cadastro ----------
-function loadSignUp({ env = { NODE_ENV: 'development', SIGNUP_DEV_CONFIRM_LINK: 'false' }, signUpResult = { data: { user: { id: 'auth-1' }, session: null }, error: null }, generateLinkResult = { data: { properties: { hashed_token: 'hash+1', verification_type: 'signup' } }, error: null }, db = makeDb().db } = {}) {
+function loadSignUp({ env = { NODE_ENV: 'development', SIGNUP_DEV_CONFIRM_LINK: 'false' }, signUpResult = { data: { user: { id: 'auth-1' }, session: null }, error: null }, resendResult = { error: null }, generateLinkResult = { data: { properties: { hashed_token: 'hash+1', verification_type: 'signup' } }, error: null }, db = makeDb().db } = {}) {
   const calls = { signUp: [], signOut: 0, resend: [], generateLink: [] };
   const lib = loadSignupLib(env, db);
   const actions = load('features/auth/actions/signup.ts', ['signUpAction', 'resendSignupConfirmationAction'], {
@@ -176,10 +182,11 @@ function loadSignUp({ env = { NODE_ENV: 'development', SIGNUP_DEV_CONFIRM_LINK: 
       signUp: async (payload) => { calls.signUp.push(payload); return signUpResult; },
       signOut: async () => { calls.signOut += 1; },
       refreshSession: async () => { calls.refresh = (calls.refresh ?? 0) + 1; },
-      resend: async (payload) => { calls.resend.push(payload); return { error: null }; },
+      resend: async (payload) => { calls.resend.push(payload); return resendResult; },
     } }),
     getAppOrigin: async () => 'http://localhost:3000',
     authErrorMessage,
+    ...captchaLib(env),
     isSignupEnabled: lib.isSignupEnabled,
     isDevConfirmationLinkEnabled: lib.isDevConfirmationLinkEnabled,
     createAdminClient: () => ({ auth: { admin: { generateLink: async (payload) => { calls.generateLink.push(payload); return generateLinkResult; } } } }),
@@ -301,8 +308,10 @@ function loadLogin({ signInResult, db, env = { NODE_ENV: 'development' } }) {
     provisionSignupAccount: lib.provisionSignupAccount,
     refreshSessionAfterSignup: lib.refreshSessionAfterSignup,
     SIGNUP_REJECTED_MESSAGE: lib.SIGNUP_REJECTED_MESSAGE,
+    authErrorMessage,
+    ...captchaLib(env),
     createClient: async () => ({ auth: {
-      signInWithPassword: async () => signInResult,
+      signInWithPassword: async (payload) => { calls.signIn = payload; return signInResult; },
       refreshSession: async () => { calls.refresh = (calls.refresh ?? 0) + 1; },
       signOut: async (options) => { calls.signOut += 1; calls.signOutOptions = options; },
     } }),
@@ -848,8 +857,8 @@ test('link de desenvolvimento: desliga por variável e nunca vale em produção'
   assert.equal(off.calls.generateLink.length, 0);
   assert.equal(off.calls.signUp.length, 1);
 
-  const production = loadSignUp({ env: { NODE_ENV: 'production', SIGNUP_ENABLED: 'true', SIGNUP_DEV_CONFIRM_LINK: 'true' } });
-  assert.equal((await production.signUpAction({}, form(validSignup))).devConfirmationUrl, undefined);
+  const production = loadSignUp({ env: { NODE_ENV: 'production', SIGNUP_ENABLED: 'true', SIGNUP_DEV_CONFIRM_LINK: 'true', ...CAPTCHA_ENV } });
+  assert.equal((await production.signUpAction({}, form({ ...validSignup, captchaToken: 'token-ok' }))).devConfirmationUrl, undefined);
   assert.equal(production.calls.generateLink.length, 0);
   assert.equal(production.calls.signUp.length, 1);
 });
@@ -1278,4 +1287,64 @@ test('e-mail de aviso: texto do teste e da assinatura', () => {
   const ended = notice.buildTrialDeletionNotice({ ...base, kind: 'subscription' }).text;
   assert.match(ended, /A assinatura do escritório Souza no LexFlow terminou em 01\/09\/2026/);
   assert.match(ended, /assine o LexFlow de novo/);
+});
+
+// ---------- CAPTCHA ----------
+test('CAPTCHA: token do formulário, chave pública e recusa do Supabase', () => {
+  const off = captchaLib({});
+  assert.equal(off.getCaptchaSiteKey(), null);
+  assert.equal(off.isCaptchaMissing(undefined), false, 'sem chave, nada é exigido');
+  const on = captchaLib(CAPTCHA_ENV);
+  assert.equal(on.getCaptchaSiteKey(), '0x4AAAAAAAteste');
+  assert.equal(on.isCaptchaMissing(undefined), true);
+  assert.equal(on.isCaptchaMissing('abc'), false);
+  assert.equal(on.readCaptchaToken(form({ captchaToken: '  abc  ' })), 'abc');
+  assert.equal(on.readCaptchaToken(form({ captchaToken: '' })), undefined);
+  assert.equal(on.readCaptchaToken(new FormData()), undefined);
+  assert.equal(on.isCaptchaError({ code: 'captcha_failed', status: 400 }), true);
+  assert.equal(on.isCaptchaError({ code: 'invalid_credentials' }), false);
+  assert.match(authErrorMessage({ code: 'captcha_failed' }, 'x'), /verificação de segurança/);
+});
+
+test('CAPTCHA no cadastro: o token vai ao Supabase; sem token nem chega lá', async () => {
+  const env = { NODE_ENV: 'development', SIGNUP_DEV_CONFIRM_LINK: 'false', ...CAPTCHA_ENV };
+  const ok = loadSignUp({ env });
+  assert.equal((await ok.signUpAction({}, form({ ...validSignup, captchaToken: 'token-ok' }))).sentTo, 'ana@souza.adv.br');
+  assert.equal(ok.calls.signUp[0].options.captchaToken, 'token-ok');
+
+  const missing = loadSignUp({ env });
+  const result = await missing.signUpAction({}, form(validSignup));
+  assert.match(result.error, /verificação de segurança/);
+  assert.equal(result.sentTo, null);
+  assert.equal(missing.calls.signUp.length, 0);
+
+  const refused = loadSignUp({ env, signUpResult: { data: { user: null, session: null }, error: { code: 'captcha_failed', status: 400 } } });
+  assert.match((await refused.signUpAction({}, form({ ...validSignup, captchaToken: 'vencido' }))).error, /verificação de segurança/);
+});
+
+test('CAPTCHA no reenvio da confirmação: token repassado; recusa aparece', async () => {
+  const env = { NODE_ENV: 'development', ...CAPTCHA_ENV };
+  const ok = loadSignUp({ env });
+  await ok.resendSignupConfirmationAction({}, form({ email: 'ana@souza.adv.br', captchaToken: 'token-ok' }));
+  assert.equal(ok.calls.resend[0].options.captchaToken, 'token-ok');
+
+  const missing = loadSignUp({ env });
+  assert.match((await missing.resendSignupConfirmationAction({}, form({ email: 'ana@souza.adv.br' }))).error, /verificação de segurança/);
+  assert.equal(missing.calls.resend.length, 0);
+
+  const refused = loadSignUp({ env, resendResult: { error: { code: 'captcha_failed', status: 400 } } });
+  assert.match((await refused.resendSignupConfirmationAction({}, form({ email: 'ana@souza.adv.br', captchaToken: 'x' }))).error, /verificação de segurança/);
+});
+
+test('CAPTCHA no login: token repassado; recusa não vira "senha inválida"', async () => {
+  const env = { NODE_ENV: 'development', ...CAPTCHA_ENV };
+  const missing = loadLogin({ env, db: makeDb().db, signInResult: { data: { user: null }, error: null } });
+  assert.match((await missing.login({ email: 'a@b.com', password: 'x' })).error, /verificação de segurança/);
+  assert.equal(missing.calls.signIn, undefined, 'sem token, o Supabase não é chamado');
+
+  const refused = loadLogin({ env, db: makeDb().db, signInResult: { data: { user: null }, error: { code: 'captcha_failed', status: 400 } } });
+  const result = await refused.login({ email: 'a@b.com', password: 'x', captchaToken: 'vencido' });
+  assert.match(result.error, /verificação de segurança/);
+  assert.doesNotMatch(result.error, /senha inválidos/);
+  assert.equal(refused.calls.signIn.options.captchaToken, 'vencido');
 });

@@ -17,6 +17,8 @@ export function authErrorMessage(
     case "over_email_send_rate_limit":
     case "over_request_rate_limit":
       return "Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente novamente.";
+    case "captcha_failed":
+      return "Não foi possível concluir a verificação de segurança. Aguarde a confirmação aparecer e tente de novo.";
     case "session_not_found":
     case "session_expired":
       return "Sua sessão expirou. Solicite um novo link de redefinição de senha.";

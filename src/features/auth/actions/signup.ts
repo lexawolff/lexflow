@@ -25,6 +25,12 @@ import {
 } from "../lib/auth-error-message";
 
 import {
+  isCaptchaError,
+  isCaptchaMissing,
+  readCaptchaToken,
+} from "../lib/captcha";
+
+import {
   isDevConfirmationLinkEnabled,
   isSignupEnabled,
   provisionSignupAccount,
@@ -250,6 +256,12 @@ export async function signUpAction(
     };
   }
 
+  const captchaToken = readCaptchaToken(formData);
+
+  if (isCaptchaMissing(captchaToken)) {
+    return signUpFailure({ code: "captcha_failed" });
+  }
+
   const { data, error } =
     await supabase.auth.signUp({
       email,
@@ -257,6 +269,7 @@ export async function signUpAction(
       options: {
         emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
         data: metadata,
+        captchaToken,
       },
     });
 
@@ -325,6 +338,12 @@ export async function resendSignupConfirmationAction(
     return { message: null, error: "Informe um e-mail válido." };
   }
 
+  const captchaToken = readCaptchaToken(formData);
+
+  if (isCaptchaMissing(captchaToken)) {
+    return { message: null, error: authErrorMessage({ code: "captcha_failed" }, "") };
+  }
+
   const supabase = await createClient();
   const origin = await getAppOrigin();
 
@@ -333,6 +352,7 @@ export async function resendSignupConfirmationAction(
     email: parsed.data.email,
     options: {
       emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
+      captchaToken,
     },
   });
 
@@ -343,6 +363,7 @@ export async function resendSignupConfirmationAction(
     );
 
     if (
+      isCaptchaError(error) ||
       error.status === 429 ||
       error.code === "over_email_send_rate_limit" ||
       error.code === "over_request_rate_limit"

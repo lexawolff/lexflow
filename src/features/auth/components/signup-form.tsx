@@ -14,6 +14,10 @@ import {
 import Link from "next/link";
 
 import {
+  CaptchaField,
+} from "./captcha-field";
+
+import {
   unstable_rethrow,
 } from "next/navigation";
 
@@ -572,6 +576,8 @@ function ConfirmationSent({
             value={email}
           />
 
+          <CaptchaField />
+
           <div aria-live="polite">
             {resendState.message ? (
               <p className="text-sm text-muted-foreground">
@@ -1000,6 +1006,13 @@ export function SignUpForm() {
             error={errorFor("acceptTerms")}
           />
         </div>
+
+        {/* Só na última etapa, quando o cadastro vai ao Supabase. */}
+        {isLastStep ? (
+          <div className="mt-5">
+            <CaptchaField />
+          </div>
+        ) : null}
 
         {generalError ? (
           <div
