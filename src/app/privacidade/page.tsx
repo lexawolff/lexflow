@@ -71,7 +71,10 @@ export default function PrivacidadePage() {
             <strong>Uso e segurança:</strong> registros de acesso (como data,
             hora e endereço IP, mantidos pelo provedor de autenticação),
             registros de quem visualizou ou copiou senhas Gov.br e histórico
-            de ações no sistema.
+            de ações no sistema. No cadastro, no login e na recuperação de
+            senha, a verificação contra robôs (Cloudflare Turnstile) analisa o
+            endereço IP e dados técnicos do navegador apenas para distinguir
+            pessoas de programas automatizados.
           </li>
           <li>
             <strong>Integração com o Google Agenda (opcional):</strong> e-mail

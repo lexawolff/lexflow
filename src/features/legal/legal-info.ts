@@ -80,6 +80,11 @@ export const SUBPROCESSORS = [
     location: "Empresa brasileira.",
   },
   {
+    name: "Cloudflare, Inc.",
+    purpose: "Verificação contra robôs (Turnstile) no cadastro, no login e na recuperação de senha; recebe o endereço IP e dados técnicos do navegador.",
+    location: "Infraestrutura global da Cloudflare. Empresa com sede nos EUA.",
+  },
+  {
     name: "Zoho Corporation",
     purpose: "Caixa de e-mail do endereço de contato, usada para atendimento, suporte e pedidos sobre dados pessoais.",
     location: "Mensagens armazenadas em data center nos EUA.",
