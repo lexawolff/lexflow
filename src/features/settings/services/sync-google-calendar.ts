@@ -631,6 +631,43 @@ function isMissingGoogleEvent(
   );
 }
 
+/*
+ * Recusa do Google para um evento específico (por exemplo, convite em que
+ * a pessoa não é a organizadora). Limite de uso e falta de permissão na
+ * conta não entram aqui: esses interrompem a sincronização.
+ */
+function isForbiddenForThisEvent(
+  error: unknown,
+): boolean {
+  const candidate =
+    error as {
+      response?: {
+        data?: {
+          error?: {
+            errors?: { reason?: string }[];
+          };
+        };
+      };
+    } | null;
+
+  const reasons =
+    candidate?.response?.data?.error?.errors?.map(
+      (item) =>
+        item.reason,
+    ) ?? [];
+
+  return (
+    getGoogleStatus(
+      error,
+    ) === 403 &&
+    reasons.some(
+      (reason) =>
+        reason === "forbiddenForNonOrganizer" ||
+        reason === "forbidden",
+    )
+  );
+}
+
 function isSyncTokenExpired(
   error: unknown,
 ): boolean {
@@ -1254,11 +1291,27 @@ async function pushLexFlowTasks(
       continue;
     }
 
-    await publishTaskToGoogle(
-      connection,
-      calendar,
-      task,
-    );
+    try {
+      await publishTaskToGoogle(
+        connection,
+        calendar,
+        task,
+      );
+    } catch (error) {
+      /*
+       * Evento importado em que a pessoa é só convidada: o Google não
+       * deixa alterar. Os demais compromissos seguem sincronizando.
+       */
+      if (!isForbiddenForThisEvent(error)) {
+        throw error;
+      }
+
+      console.warn(
+        "Evento do Google não pode ser alterado por esta conta; compromisso mantido só no LexFlow.",
+      );
+
+      continue;
+    }
 
     exported += 1;
   }

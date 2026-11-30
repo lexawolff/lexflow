@@ -4,6 +4,10 @@ import {
   google,
 } from "googleapis";
 
+import {
+  decryptSecret,
+} from "@/lib/crypto";
+
 // Permissão de ver e editar eventos: sem ela, nada sincroniza.
 export const GOOGLE_CALENDAR_EVENTS_SCOPE =
   "https://www.googleapis.com/auth/calendar.events";
@@ -83,5 +87,25 @@ export function createGoogleAuthorizationUrl(
       GOOGLE_CALENDAR_SCOPES,
 
     state,
+  });
+}
+
+// Acesso à agenda de uma conexão, a partir da chave guardada cifrada.
+export function createCalendarApi(
+  refreshTokenEncrypted: string,
+) {
+  const oauthClient =
+    createGoogleOAuthClient();
+
+  oauthClient.setCredentials({
+    refresh_token:
+      decryptSecret(
+        refreshTokenEncrypted,
+      ),
+  });
+
+  return google.calendar({
+    version: "v3",
+    auth: oauthClient,
   });
 }

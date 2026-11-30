@@ -225,3 +225,182 @@ test('sincronizar agora: conta desconectada não chama o Google', async () => {
   assert.match(result.error, /Nenhuma conta Google Agenda está conectada/);
   assert.equal(synced, 0);
 });
+
+// ---------- Eventos do Google: só para quem conectou e importação escolhida ----------
+const { z } = createRequire(resolve(root, 'package.json'))('zod');
+const googleEvents = loadModule('features/agenda/lib/google-events.ts', ['toGoogleAgendaEvent', 'getImportBlockReason', 'toImportCandidate', 'getImportDates', 'isLexFlowEvent', 'readableTextColor', 'safeColor']);
+const plainValue = (value) => JSON.parse(JSON.stringify(value));
+const timedEvent = (extra = {}) => ({ id: 'g1', status: 'confirmed', summary: 'Reunião', start: { dateTime: '2026-12-02T17:30:00Z' }, end: { dateTime: '2026-12-02T18:30:00Z' }, htmlLink: 'https://www.google.com/calendar/event?eid=1', ...extra });
+
+test('Google na agenda: evento pessoal aparece no horário de São Paulo; os do LexFlow e os especiais não repetem', () => {
+  const none = new Set();
+  assert.deepEqual(plainValue(googleEvents.toGoogleAgendaEvent(timedEvent(), none, '#16A765')), { id: 'g1', title: 'Reunião', dateKey: '2026-12-02', time: '14:30', htmlLink: 'https://www.google.com/calendar/event?eid=1', color: '#16a765' }, 'sem cor própria, usa a da agenda');
+  assert.deepEqual(plainValue(googleEvents.toGoogleAgendaEvent({ id: 'g2', summary: ' ', start: { date: '2026-12-03' }, end: { date: '2026-12-04' } }, none)), { id: 'g2', title: '(sem título)', dateKey: '2026-12-03', time: null, htmlLink: null, color: '#039be5' }, 'sem cor nenhuma, a padrão do Google');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ colorId: '11' }), none, '#16a765').color, '#d50000', 'cor do evento vence a da agenda');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent(), none, 'red;background:url(x)').color, '#039be5', 'cor fora do formato é descartada');
+  assert.equal(googleEvents.readableTextColor('#f6bf26'), '#1f2937', 'texto escuro na cor Banana');
+  assert.equal(googleEvents.readableTextColor('#3f51b5'), '#ffffff', 'texto branco na cor Mirtilo');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ extendedProperties: { private: { lexflowTaskId: 't1' } } }), none), null, 'já é compromisso do LexFlow');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent(), new Set(['g1'])), null, 'ligado a um compromisso importado');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ status: 'cancelled' }), none), null);
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ eventType: 'birthday' }), none), null);
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ htmlLink: 'javascript:alert(1)' }), none).htmlLink, null, 'só links https');
+});
+
+test('importação: recorrentes, de vários dias e já importados ficam de fora; datas do compromisso', () => {
+  const none = new Set();
+  assert.equal(googleEvents.getImportBlockReason(timedEvent(), none), null);
+  assert.equal(googleEvents.getImportBlockReason(timedEvent({ recurringEventId: 'serie' }), none), 'Evento que se repete');
+  assert.equal(googleEvents.getImportBlockReason({ id: 'f', start: { date: '2026-12-20' }, end: { date: '2027-01-05' } }, none), 'Dura mais de um dia');
+  assert.equal(googleEvents.getImportBlockReason({ id: 'd', start: { date: '2026-12-20' }, end: { date: '2026-12-21' } }, none), null, 'um dia inteiro pode');
+  assert.equal(googleEvents.getImportBlockReason(timedEvent(), new Set(['g1'])), 'Já está no LexFlow');
+  const timed = plainValue(googleEvents.getImportDates(timedEvent()));
+  assert.deepEqual(timed, { startsAt: '2026-12-02T17:30:00.000Z', endsAt: '2026-12-02T18:30:00.000Z', dueDate: '2026-12-02T12:00:00.000Z' });
+  assert.deepEqual(plainValue(googleEvents.getImportDates({ id: 'd', start: { date: '2026-12-20' }, end: { date: '2026-12-21' } })), { startsAt: null, endsAt: null, dueDate: '2026-12-20T12:00:00.000Z' });
+});
+
+class ImportActionError extends Error {}
+
+function loadImport({ connection = { id: 'conn-1', calendarId: 'primary', refreshTokenEncrypted: 'cifrado', syncFromGoogle: true, syncToGoogle: true }, linked = [], listed = [], byId = {}, listError = null } = {}) {
+  const calls = { created: [], gets: [], revalidated: [] };
+  const calendar = { events: {
+    list: async () => { if (listError) throw listError; return { data: { items: listed } }; },
+    get: async ({ eventId }) => { calls.gets.push(eventId); const found = byId[eventId]; if (!found) throw Object.assign(new Error('not found'), { code: 404 }); return { data: found }; },
+  } };
+  const actions = loadModule('features/agenda/actions/import-google-events.ts', ['listGoogleEventsForImport', 'importGoogleEvents'], {
+    z, TaskSource, TaskStatus, TaskType: { ...TaskType, PRAZO_PROCESSUAL: 'PRAZO_PROCESSUAL', PERICIA: 'PERICIA' },
+    ActionError: ImportActionError,
+    runActionResult: async (fn) => { try { return await fn(); } catch (error) { if (error instanceof ImportActionError) return { success: false, message: error.message }; throw error; } },
+    revalidatePath: (path) => calls.revalidated.push(path),
+    createCalendarApi: () => calendar,
+    GOOGLE_REAUTH_MESSAGE: 'Reconecte sua conta Google.',
+    isGoogleReauthRequired: (error) => error?.message === 'invalid_grant',
+    safeErrorSummary: () => ({}),
+    requireWorkspacePermission: async (permission) => { assert.equal(permission, 'AGENDA_CREATE'); return { workspace: { id: 'w1' }, user: { id: 'u1' } }; },
+    prisma: {
+      googleCalendarConnection: { findUnique: async () => connection },
+      task: {
+        findMany: async () => linked.map((googleEventId) => ({ googleEventId })),
+        create: async ({ data }) => { calls.created.push(data); return { id: 't-novo', ...data }; },
+      },
+    },
+    getImportBlockReason: googleEvents.getImportBlockReason,
+    getImportDates: googleEvents.getImportDates,
+    toImportCandidate: googleEvents.toImportCandidate,
+  });
+  return { ...actions, calls };
+}
+
+test('importar: lista esconde as repetições e marca o que não pode; sem conexão, orienta', async () => {
+  const ctx = loadImport({ listed: [timedEvent(), timedEvent({ id: 'r1', recurringEventId: 'serie' }), timedEvent({ id: 'r2', recurringEventId: 'serie' }), { id: 'f', summary: 'Férias', start: { date: '2026-12-20' }, end: { date: '2027-01-05' } }] });
+  const result = plainValue(await ctx.listGoogleEventsForImport());
+  assert.equal(result.success, true);
+  assert.deepEqual(result.data.candidates.map((c) => [c.id, c.blockedReason]), [['g1', null], ['f', 'Dura mais de um dia']]);
+  assert.equal(result.data.hiddenRecurring, 2);
+
+  const disconnected = loadImport({ connection: { id: 'conn-1', calendarId: 'primary', refreshTokenEncrypted: '', syncFromGoogle: false, syncToGoogle: false } });
+  assert.match(plainValue(await disconnected.listGoogleEventsForImport()).message, /Conecte sua conta Google/);
+
+  const expired = loadImport({ listError: new Error('invalid_grant') });
+  assert.match(plainValue(await expired.listGoogleEventsForImport()).message, /Reconecte/);
+});
+
+test('importar: relê cada evento no Google, cria o compromisso ligado a ele e ignora o que não pode', async () => {
+  const ctx = loadImport({
+    linked: ['ja'],
+    byId: {
+      g1: timedEvent({ summary: 'Audiência - Maria', location: 'Fórum', description: 'Sala 3' }),
+      serie: timedEvent({ id: 'serie', recurringEventId: 'x' }),
+      ja: timedEvent({ id: 'ja' }),
+      cancelado: timedEvent({ id: 'cancelado', status: 'cancelled' }),
+    },
+  });
+  const result = plainValue(await ctx.importGoogleEvents([
+    { eventId: 'g1', type: 'AUDIENCIA' },
+    { eventId: 'g1', type: 'AUDIENCIA' },
+    { eventId: 'serie', type: 'OUTRO' },
+    { eventId: 'ja', type: 'OUTRO' },
+    { eventId: 'cancelado', type: 'OUTRO' },
+    { eventId: 'apagado', type: 'OUTRO' },
+  ]));
+  assert.equal(result.success, true);
+  assert.deepEqual(result.data, { imported: 1, skipped: 4 }, 'repetido conta uma vez');
+  assert.deepEqual(ctx.calls.gets, ['g1', 'serie', 'ja', 'cancelado', 'apagado']);
+  const [task] = plainValue(ctx.calls.created);
+  assert.equal(task.title, 'Audiência - Maria');
+  assert.equal(task.type, 'AUDIENCIA');
+  assert.equal(task.source, 'LEXFLOW', 'passa a ser sincronizado como os criados no LexFlow');
+  assert.equal(task.googleConnectionId, 'conn-1');
+  assert.equal(task.googleEventId, 'g1');
+  assert.equal(task.location, 'Fórum');
+  assert.equal(task.startsAt, '2026-12-02T17:30:00.000Z');
+  assert.deepEqual(ctx.calls.revalidated, ['/agenda', '/dashboard']);
+
+  for (const selections of [[], [{ eventId: 'g1', type: 'INEXISTENTE' }], 'lixo']) {
+    const refused = loadImport();
+    assert.equal(plainValue(await refused.importGoogleEvents(selections)).success, false);
+    assert.equal(refused.calls.created.length, 0);
+  }
+});
+
+function loadPersonal({ connection = { id: 'conn-1', calendarId: 'primary', refreshTokenEncrypted: 'cifrado', syncFromGoogle: true }, list }) {
+  return loadModule('features/agenda/services/get-google-personal-events.ts', ['getGooglePersonalEvents'], {
+    setTimeout, clearTimeout,
+    createCalendarApi: () => ({ events: { list }, calendarList: { get: async () => ({ data: { backgroundColor: '#16a765' } }) } }),
+    isGoogleReauthRequired: (error) => error?.message === 'invalid_grant',
+    officeDateTimeToUtc: (dateKey) => new Date(`${dateKey}T03:00:00Z`),
+    safeErrorSummary: () => ({}),
+    toGoogleAgendaEvent: googleEvents.toGoogleAgendaEvent,
+    prisma: {
+      googleCalendarConnection: { findUnique: async () => connection },
+      task: { findMany: async () => [{ googleEventId: 'importado' }] },
+    },
+  }).getGooglePersonalEvents({ workspaceId: 'w1', userId: 'u1', fromKey: '2026-11-30', toKeyExclusive: '2027-01-11' });
+}
+
+test('agenda: eventos do Google lidos na hora; sem conexão, com conexão vencida ou com o Google lento, a agenda abre sem eles', async () => {
+  const ok = plainValue(await loadPersonal({ list: async (params) => { assert.equal(params.singleEvents, true); return { data: { items: [timedEvent(), timedEvent({ id: 'importado' })] } }; } }));
+  assert.equal(ok.status, 'ok');
+  assert.deepEqual(ok.events.map((e) => e.id), ['g1'], 'o importado já aparece como compromisso');
+  assert.equal(ok.events[0].color, '#16a765', 'cor da agenda do Google');
+
+  assert.equal((await loadPersonal({ connection: null, list: async () => ({ data: {} }) })).status, 'not-connected');
+  assert.equal((await loadPersonal({ list: async () => { throw new Error('invalid_grant'); } })).status, 'reauth');
+  const slow = await loadPersonal({ list: () => new Promise(() => {}) });
+  assert.equal(slow.status, 'error');
+  assert.equal(slow.events.length, 0);
+});
+
+test('sincronizar: evento em que a pessoa só é convidada é pulado; os demais seguem e limite de uso interrompe', async () => {
+  const run = async (patchError) => {
+    const patched = [];
+    const lib = loadModule('features/settings/services/sync-google-calendar.ts', ['syncGoogleCalendar'], {
+      TaskSource, TaskStatus,
+      google: { calendar: () => ({ events: {
+        patch: async ({ eventId }) => { if (eventId === 'g-convite' && patchError) throw patchError; patched.push(eventId); return { data: { id: eventId } }; },
+        insert: async () => ({ data: { id: 'novo' } }),
+      } }) },
+      decryptSecret: () => 'tok', createGoogleOAuthClient: () => ({ setCredentials() {} }),
+      prisma: {
+        membership: { count: async () => 1 },
+        task: {
+          findMany: async () => [
+            { id: 't1', workspaceId: 'w1', title: 'Audiência importada', description: null, location: null, status: 'PENDENTE', startsAt: null, endsAt: null, dueDate: new Date('2026-12-02T12:00:00Z'), googleConnectionId: 'conn-1', googleCalendarId: 'primary', googleEventId: 'g-convite' },
+            { id: 't2', workspaceId: 'w1', title: 'Prazo', description: null, location: null, status: 'PENDENTE', startsAt: null, endsAt: null, dueDate: new Date('2026-12-03T12:00:00Z'), googleConnectionId: 'conn-1', googleCalendarId: 'primary', googleEventId: 'g-prazo' },
+          ],
+          update: async () => ({}),
+        },
+        googleCalendarConnection: { update: async () => ({}) },
+      },
+    });
+    const result = await lib.syncGoogleCalendar({ id: 'conn-1', workspaceId: 'w1', userId: 'u1', calendarId: 'primary', refreshTokenEncrypted: 'x', syncToken: null, syncFromGoogle: false, syncToGoogle: true });
+    return { result: plainValue(result), patched };
+  };
+  const forbidden = Object.assign(new Error('forbidden'), { code: 403, response: { status: 403, data: { error: { errors: [{ reason: 'forbiddenForNonOrganizer' }] } } } });
+  const skipped = await run(forbidden);
+  assert.equal(skipped.result.exported, 1);
+  assert.deepEqual(skipped.patched, ['g-prazo'], 'o outro compromisso continua sincronizando');
+
+  const rateLimited = Object.assign(new Error('rate'), { code: 403, response: { status: 403, data: { error: { errors: [{ reason: 'rateLimitExceeded' }] } } } });
+  await assert.rejects(run(rateLimited), /rate/, 'limite de uso interrompe para tentar depois');
+});

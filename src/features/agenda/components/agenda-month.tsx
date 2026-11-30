@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -44,6 +45,18 @@ import {
   CreateAgendaTaskDialog,
 } from "./create-agenda-task-dialog";
 
+import {
+  ImportGoogleEventsDialog,
+} from "./import-google-events-dialog";
+
+import {
+  type GoogleAgendaEvent,
+  readableTextColor,
+} from "../lib/google-events";
+
+// Preferência deste navegador: mostrar ou não os eventos do Google.
+const SHOW_GOOGLE_KEY = "lexflow.agenda.mostrarGoogle";
+
 type Props = {
   data:
     AgendaData;
@@ -67,6 +80,16 @@ type Props = {
     boolean;
 
   canDeleteAgenda:
+    boolean;
+
+  // Eventos criados direto no Google, só de quem está vendo a agenda.
+  googleEvents:
+    GoogleAgendaEvent[];
+
+  googleStatus:
+    "ok" | "not-connected" | "reauth" | "error";
+
+  canImportFromGoogle:
     boolean;
 };
 
@@ -583,7 +606,43 @@ export function AgendaMonth({
   canCreateAgenda,
   canEditAgenda,
   canDeleteAgenda,
+  googleEvents,
+  googleStatus,
+  canImportFromGoogle,
 }: Props) {
+  const [
+    showGoogle,
+    setShowGoogle,
+  ] =
+    useState(
+      true,
+    );
+
+  // O navegador pode guardar a escolha; sem acesso a ele, mostra.
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(SHOW_GOOGLE_KEY) === "nao") {
+        setShowGoogle(false);
+      }
+    } catch {
+      // Navegação privada ou armazenamento bloqueado.
+    }
+  }, []);
+
+  function toggleGoogle(
+    value: boolean,
+  ) {
+    setShowGoogle(
+      value,
+    );
+
+    try {
+      window.localStorage.setItem(SHOW_GOOGLE_KEY, value ? "sim" : "nao");
+    } catch {
+      // Sem armazenamento: vale só nesta visita.
+    }
+  }
+
   const [
     search,
     setSearch,
@@ -789,6 +848,60 @@ export function AgendaMonth({
       ],
     );
 
+  /*
+   * Eventos do Google por dia. Ficam de fora quando há filtro de tipo ou
+   * situação, que só existem nos compromissos do escritório.
+   */
+  const googleByDate =
+    useMemo(
+      () => {
+        const map =
+          new Map<
+            string,
+            GoogleAgendaEvent[]
+          >();
+
+        if (
+          !showGoogle ||
+          typeFilter !== "TODOS" ||
+          statusFilter !== "TODOS"
+        ) {
+          return map;
+        }
+
+        for (
+          const event of
+          googleEvents
+        ) {
+          if (
+            normalizedSearch &&
+            !event.title
+              .toLocaleLowerCase("pt-BR")
+              .includes(normalizedSearch)
+          ) {
+            continue;
+          }
+
+          map.set(
+            event.dateKey,
+            [
+              ...(map.get(event.dateKey) ?? []),
+              event,
+            ],
+          );
+        }
+
+        return map;
+      },
+      [
+        googleEvents,
+        normalizedSearch,
+        showGoogle,
+        statusFilter,
+        typeFilter,
+      ],
+    );
+
   const selectedMonthTasks =
     data.tasks.filter(
       (
@@ -923,7 +1036,11 @@ export function AgendaMonth({
             </div>
 
             {canCreateAgenda ? (
-              <div className="shrink-0">
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {canImportFromGoogle ? (
+                  <ImportGoogleEventsDialog />
+                ) : null}
+
                 <CreateAgendaTaskDialog
                   clients={
                     data.clients
@@ -1152,13 +1269,18 @@ export function AgendaMonth({
 
               <Legend
                 label="RPV"
-                className="bg-violet-500"
+                className="bg-emerald-500"
               />
 
               <Legend
                 label="Outras"
                 className="bg-slate-400"
               />
+
+              {googleStatus !== "not-connected" &&
+              showGoogle ? (
+                <GoogleLegend />
+              ) : null}
             </div>
           </div>
 
@@ -1297,6 +1419,39 @@ export function AgendaMonth({
               </select>
             </div>
 
+            {googleStatus !== "not-connected" ? (
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                <label
+                  title="Seus eventos do Google aparecem só para você."
+                  className="inline-flex cursor-pointer items-center gap-2"
+                >
+                  <input
+                    type="checkbox"
+                    checked={showGoogle}
+                    onChange={(event) => toggleGoogle(event.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                  Mostrar meus eventos do Google Agenda
+                </label>
+
+                {googleStatus === "reauth" ? (
+                  <span className="text-amber-700 dark:text-amber-300">
+                    Não carregaram: a conexão com o Google expirou.{" "}
+                    <Link
+                      href="/configuracoes/integracoes"
+                      className="font-medium underline"
+                    >
+                      Reconectar
+                    </Link>
+                  </span>
+                ) : googleStatus === "error" ? (
+                  <span className="text-amber-700 dark:text-amber-300">
+                    Não carregaram agora. Recarregue a página para tentar de novo.
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+
             {hasFilters ? (
               <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
                 <Filter className="size-3.5" />
@@ -1402,6 +1557,12 @@ export function AgendaMonth({
                         itemsPerDay={
                           itemsPerDay
                         }
+                        googleEvents={
+                          googleByDate.get(
+                            dateKey,
+                          ) ??
+                          []
+                        }
                         onTaskClick={
                           openTask
                         }
@@ -1447,6 +1608,7 @@ function CalendarDay({
   isToday,
   isLastColumn,
   itemsPerDay,
+  googleEvents,
   onTaskClick,
 }: {
   dayNumber:
@@ -1469,6 +1631,9 @@ function CalendarDay({
 
   itemsPerDay:
     number;
+
+  googleEvents:
+    GoogleAgendaEvent[];
 
   onTaskClick:
   (
@@ -1502,11 +1667,13 @@ function CalendarDay({
           }
         </span>
 
-        {tasks.length >
+        {tasks.length +
+          googleEvents.length >
           0 ? (
           <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             {
-              tasks.length
+              tasks.length +
+              googleEvents.length
             }
           </span>
         ) : null}
@@ -1541,18 +1708,110 @@ function CalendarDay({
             ),
           )}
 
-        {tasks.length >
+        {googleEvents
+          .slice(
+            0,
+            Math.max(
+              0,
+              itemsPerDay -
+                tasks.length,
+            ),
+          )
+          .map(
+            (
+              event,
+            ) => (
+              <GoogleEventItem
+                key={
+                  event.id
+                }
+                event={
+                  event
+                }
+              />
+            ),
+          )}
+
+        {tasks.length +
+          googleEvents.length >
           itemsPerDay ? (
           <p className="px-1 pt-0.5 text-[11px] font-medium text-muted-foreground">
             +{" "}
             {
-              tasks.length -
+              tasks.length +
+              googleEvents.length -
               itemsPerDay
             }{" "}
             compromissos
           </p>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/*
+ * Evento do Google Agenda de quem está vendo, com a aparência dele no
+ * Google: de dia inteiro, barra na cor do evento; com horário, bolinha na
+ * cor, horário e título. Só leitura: abre o evento no Google.
+ */
+function GoogleEventItem({
+  event,
+}: {
+  event:
+    GoogleAgendaEvent;
+}) {
+  const allDay =
+    event.time === null;
+
+  const content = allDay ? (
+    <span className="block truncate font-medium">
+      {event.title}
+    </span>
+  ) : (
+    <span className="flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className="size-2 shrink-0 rounded-full"
+        style={{ backgroundColor: event.color }}
+      />
+
+      <span className="shrink-0 text-muted-foreground">
+        {event.time}
+      </span>
+
+      <span className="truncate font-medium">
+        {event.title}
+      </span>
+    </span>
+  );
+
+  const className = allDay
+    ? "block w-full overflow-hidden rounded-md px-2 py-1 text-left text-[11px]"
+    : "block w-full overflow-hidden rounded-md px-1.5 py-1 text-left text-[11px] text-foreground";
+
+  const style = allDay
+    ? { backgroundColor: event.color, color: readableTextColor(event.color) }
+    : undefined;
+
+  return event.htmlLink ? (
+    <a
+      href={event.htmlLink}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={event.title}
+      style={style}
+      className={`${className} transition hover:opacity-85 ${allDay ? "" : "hover:bg-muted"}`}
+    >
+      {content}
+    </a>
+  ) : (
+    <div
+      title={event.title}
+      style={style}
+      className={className}
+    >
+      {content}
     </div>
   );
 }
@@ -2058,6 +2317,27 @@ function SummaryCard({
   );
 }
 
+// Eventos do Google na legenda, no formato do Google (bolinhas coloridas).
+function GoogleLegend() {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className="flex -space-x-0.5"
+      >
+        {["#d50000", "#f6bf26", "#039be5"].map((color) => (
+          <span
+            key={color}
+            className="size-2 rounded-full ring-1 ring-background"
+            style={{ backgroundColor: color }}
+          />
+        ))}
+      </span>
+      Seus eventos do Google
+    </span>
+  );
+}
+
 function Legend({
   label,
   className,
@@ -2071,7 +2351,8 @@ function Legend({
   return (
     <span className="inline-flex items-center gap-1.5">
       <span
-        className={`size-2 rounded-full ${className}`}
+        aria-hidden="true"
+        className={`h-3 w-1 rounded-full ${className}`}
       />
 
       {
@@ -2193,10 +2474,10 @@ function getTaskStyle(
     case "RPV":
       return {
         container:
-          "border-violet-200 bg-violet-50/70 dark:border-violet-900 dark:bg-violet-950/20",
+          "border-emerald-200 bg-emerald-50/70 dark:border-emerald-900 dark:bg-emerald-950/20",
 
         accent:
-          "bg-violet-500",
+          "bg-emerald-500",
       };
 
     default:

@@ -326,6 +326,32 @@ const taskSelect = {
   },
 } as const;
 
+/*
+ * Mês pedido (ou o atual) e o período exibido na grade: da segunda-feira
+ * anterior ao dia 1º até 42 dias depois (fim exclusivo).
+ */
+export function getAgendaGrid(
+  requestedMonth?: string,
+) {
+  const todayKey =
+    getSaoPauloDateKey();
+
+  const monthKey =
+    requestedMonth &&
+    isValidMonthKey(
+      requestedMonth,
+    )
+      ? requestedMonth
+      : todayKey.slice(0, 7);
+
+  return {
+    monthKey,
+    ...getMonthGridRange(
+      monthKey,
+    ),
+  };
+}
+
 export async function getAgendaData(
   requestedMonth?: string,
 ): Promise<AgendaData> {

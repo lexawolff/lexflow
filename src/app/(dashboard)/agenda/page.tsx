@@ -8,7 +8,12 @@ import {
 
 import {
   getAgendaData,
+  getAgendaGrid,
 } from "@/features/agenda/services/get-agenda-data";
+
+import {
+  getGooglePersonalEvents,
+} from "@/features/agenda/services/get-google-personal-events";
 
 import {
   canUsePermission,
@@ -30,6 +35,8 @@ export default async function AgendaPage({
 }: Props) {
   const {
     membership,
+    workspace,
+    user,
   } =
     await requireWorkspacePagePermission(
       "AGENDA_VIEW",
@@ -85,10 +92,30 @@ export default async function AgendaPage({
   const params =
     await searchParams;
 
-  const data =
-    await getAgendaData(
+  const grid =
+    getAgendaGrid(
       params.month,
     );
+
+  const [
+    data,
+    google,
+  ] =
+    await Promise.all([
+      getAgendaData(
+        params.month,
+      ),
+      getGooglePersonalEvents({
+        workspaceId:
+          workspace.id,
+        userId:
+          user.id,
+        fromKey:
+          grid.gridStartKey,
+        toKeyExclusive:
+          grid.gridEndKey,
+      }),
+    ]);
 
   return (
     <AppShell>
@@ -116,6 +143,16 @@ export default async function AgendaPage({
         }
         canDeleteAgenda={
           canDeleteAgenda
+        }
+        googleEvents={
+          google.events
+        }
+        googleStatus={
+          google.status
+        }
+        canImportFromGoogle={
+          canCreateAgenda &&
+          google.status !== "not-connected"
         }
       />
     </AppShell>
