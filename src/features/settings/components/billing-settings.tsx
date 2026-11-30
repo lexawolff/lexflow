@@ -323,7 +323,8 @@ export function BillingSettings({
         }
 
         setSuccessMessage(
-          "Dados de cobrança atualizados com sucesso.",
+          result.message ??
+            "Dados de cobrança atualizados com sucesso.",
         );
       },
     );

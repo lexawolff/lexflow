@@ -10,6 +10,11 @@ import {
 } from "next/cache";
 
 import {
+  AsaasError,
+  updateAsaasCustomer,
+} from "@/lib/asaas";
+
+import {
   requireWorkspacePermission,
 } from "@/lib/permissions";
 
@@ -20,6 +25,8 @@ import {
 export type UpdateBillingProfileResult =
   | {
       success: true;
+      // Aviso quando o Asaas não aceitou os dados novos.
+      message?: string;
     }
   | {
       success: false;
@@ -63,6 +70,7 @@ export async function updateBillingProfileAction(
 ): Promise<UpdateBillingProfileResult> {
   const {
     workspace,
+    user,
   } =
     await requireWorkspacePermission(
       "BILLING_MANAGE",
@@ -340,10 +348,6 @@ export async function updateBillingProfileAction(
     revalidatePath(
       "/configuracoes/assinatura",
     );
-
-    return {
-      success: true,
-    };
   } catch (error) {
     console.error(
       "Erro ao atualizar dados de cobrança:",
@@ -357,4 +361,64 @@ export async function updateBillingProfileAction(
         "Não foi possível salvar os dados de cobrança.",
     };
   }
+
+  /*
+   * Quem já tem cliente no Asaas recebe as faturas seguintes com os dados
+   * novos. Uma recusa do Asaas não desfaz o que foi salvo no LexFlow; a
+   * próxima assinatura tenta de novo.
+   */
+  const subscription =
+    await prisma.subscription.findUnique({
+      where: {
+        workspaceId:
+          workspace.id,
+      },
+
+      select: {
+        providerCustomerId:
+          true,
+      },
+    });
+
+  if (
+    subscription?.providerCustomerId &&
+    taxId
+  ) {
+    try {
+      await updateAsaasCustomer(
+        subscription.providerCustomerId,
+        {
+          name:
+            name ||
+            workspace.name,
+          cpfCnpj:
+            taxId,
+          email:
+            email ||
+            user.email,
+        },
+      );
+    } catch (error) {
+      console.error(
+        "Asaas não atualizou o cliente:",
+        error instanceof AsaasError
+          ? error.status
+          : "sem resposta",
+      );
+
+      return {
+        success: true,
+        message:
+          error instanceof AsaasError &&
+          error.status === 400 &&
+          error.descriptions[0]
+            ? `Dados salvos no LexFlow, mas o Asaas recusou a atualização: ${error.descriptions[0]}`
+            : "Dados salvos no LexFlow, mas não foi possível atualizá-los no Asaas agora. As próximas faturas podem sair com os dados antigos; tente salvar de novo mais tarde.",
+      };
+    }
+  }
+
+  return {
+    success: true,
+  };
 }

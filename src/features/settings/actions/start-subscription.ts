@@ -23,6 +23,7 @@ import {
   deleteAsaasSubscription,
   getAsaasSubscription,
   listAsaasSubscriptionPayments,
+  updateAsaasCustomer,
 } from "@/lib/asaas";
 
 import {
@@ -161,13 +162,31 @@ async function startSubscriptionImpl(
         ? subscription.currentPeriodEnd
         : null;
 
+    const customer = {
+      name: billing.name || workspace.name,
+      cpfCnpj: billing.taxId,
+      email: billing.email || user.email,
+    };
+
     let customerId = subscription.providerCustomerId;
+
+    // Os dados de cobrança podem ter mudado desde a última tentativa.
+    if (customerId) {
+      try {
+        await updateAsaasCustomer(customerId, customer);
+      } catch (error) {
+        // Cliente apagado no Asaas: cria outro abaixo.
+        if (!(error instanceof AsaasError && error.status === 404)) {
+          throw error;
+        }
+
+        customerId = null;
+      }
+    }
 
     if (!customerId) {
       customerId = await createAsaasCustomer({
-        name: billing.name || workspace.name,
-        cpfCnpj: billing.taxId,
-        email: billing.email || user.email,
+        ...customer,
         externalReference: workspace.id,
       });
 

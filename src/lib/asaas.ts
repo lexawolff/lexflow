@@ -72,6 +72,14 @@ export async function createAsaasCustomer(input: {
   return data.id;
 }
 
+// Nome, CPF/CNPJ e e-mail do cliente; as cobranças seguintes usam os novos.
+export async function updateAsaasCustomer(
+  id: string,
+  input: { name: string; cpfCnpj: string; email: string },
+): Promise<void> {
+  await request("POST", `/customers/${encodeURIComponent(id)}`, input);
+}
+
 export async function createAsaasSubscription(input: {
   customer: string;
   billingType: "PIX" | "BOLETO" | "CREDIT_CARD";

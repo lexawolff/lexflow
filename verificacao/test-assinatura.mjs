@@ -76,9 +76,10 @@ test('Asaas: erro da API vira AsaasError com as descrições; sem configuração
 const { AsaasError } = loadAsaas(SANDBOX, () => ({}));
 
 function loadStart({ subscription, billing = { name: 'Souza Advocacia', taxId: '11222333000181', email: null }, appUrl = 'http://localhost:3000', asaas: overrides = {} } = {}) {
-  const calls = { customers: [], subscriptions: [], deleted: [], updates: [] };
+  const calls = { customers: [], customerUpdates: [], subscriptions: [], deleted: [], updates: [] };
   const asaas = {
     createAsaasCustomer: async (input) => { calls.customers.push(input); return 'cus_novo'; },
+    updateAsaasCustomer: async (id, input) => { calls.customerUpdates.push({ id, ...input }); },
     createAsaasSubscription: async (input) => { calls.subscriptions.push(input); return { id: 'sub_novo' }; },
     listAsaasSubscriptionPayments: async (id) => (id === 'sub_novo' ? [{ id: 'pay_1', status: 'PENDING', invoiceUrl: 'https://sandbox.asaas.com/i/novo' }] : []),
     getAsaasSubscription: async (id) => ({ id, status: 'ACTIVE', cycle: 'MONTHLY' }),
@@ -572,4 +573,63 @@ test('sincronizar: assinatura em dia zera os avisos de exclusão; cancelada mant
   const ended = loadSync({ local: localSub({ status: 'CANCELED', canceledAt: new Date('2026-12-01T12:00:00Z') }), remote: { id: 'sub_1', status: 'ACTIVE', cycle: 'MONTHLY', deleted: true }, payments: [{ status: 'RECEIVED', dueDate: '2026-11-24' }] });
   await ended.syncAsaasSubscription('s1', new Date('2027-01-10T12:00:00Z'));
   assert.equal('trialDeletionNoticeAt' in plain(ended.calls.updates)[0], false);
+});
+
+// ---------- Dados de cobrança no cliente do Asaas ----------
+test('assinar: cliente que já existe no Asaas recebe os dados de cobrança atuais; apagado lá, vira outro', async () => {
+  const ctx = loadStart({ subscription: trialing({ providerCustomerId: 'cus_antigo' }), billing: { name: 'Souza Sociedade de Advogados', taxId: '11222333000181', email: 'financeiro@souza.adv.br' } });
+  assert.equal((await ctx.start()).success, true);
+  assert.deepEqual(plain(ctx.calls.customerUpdates), [{ id: 'cus_antigo', name: 'Souza Sociedade de Advogados', cpfCnpj: '11222333000181', email: 'financeiro@souza.adv.br' }]);
+  assert.equal(ctx.calls.customers.length, 0);
+  assert.equal(ctx.calls.subscriptions[0].customer, 'cus_antigo');
+
+  const gone = loadStart({ subscription: trialing({ providerCustomerId: 'cus_apagado' }), asaas: { updateAsaasCustomer: async () => { throw new AsaasError('x', 404, []); } } });
+  assert.equal((await gone.start()).success, true);
+  assert.equal(gone.calls.customers.length, 1, 'cria um cliente novo');
+  assert.equal(gone.calls.subscriptions[0].customer, 'cus_novo');
+  assert.deepEqual(plain(gone.calls.updates[0]), { provider: 'asaas', providerCustomerId: 'cus_novo' });
+
+  const refused = loadStart({ subscription: trialing({ providerCustomerId: 'cus_1' }), asaas: { updateAsaasCustomer: async () => { throw new AsaasError('x', 400, ['O CPF/CNPJ informado é inválido.']); } } });
+  const result = plain(await refused.start());
+  assert.match(result.message, /O Asaas recusou a cobrança: O CPF\/CNPJ informado é inválido\./);
+  assert.equal(refused.calls.subscriptions.length, 0, 'sem dados válidos, não cria a assinatura');
+});
+
+const brDocuments = load('lib/br-documents.ts', ['onlyDigits', 'normalizeTaxId', 'isValidCpf', 'isValidCnpj', 'isValidTaxId', 'getTaxIdOwnerKey', 'isValidBrazilPhone', 'maskTaxId', 'maskCnpj']);
+
+function loadBilling({ providerCustomerId = 'cus_1', updateError = null } = {}) {
+  const calls = { upserts: 0, customerUpdates: [] };
+  const { updateBillingProfileAction } = load('features/settings/actions/update-billing-profile.ts', ['updateBillingProfileAction'], {
+    ...brDocuments, AsaasError,
+    revalidatePath: () => {},
+    requireWorkspacePermission: async () => ({ workspace: { id: 'w1', name: 'Souza Advocacia' }, user: { id: 'u1', email: 'dona@souza.adv.br' } }),
+    updateAsaasCustomer: async (id, input) => { if (updateError) throw updateError; calls.customerUpdates.push({ id, ...input }); },
+    prisma: {
+      billingProfile: { upsert: async () => { calls.upserts += 1; } },
+      subscription: { findUnique: async () => ({ providerCustomerId }) },
+    },
+  });
+  const form = (values) => { const data = new FormData(); for (const [k, v] of Object.entries(values)) data.set(k, v); return data; };
+  return { calls, save: (values) => updateBillingProfileAction(form(values)) };
+}
+
+test('dados de cobrança: ao salvar, o cliente do Asaas é atualizado; recusa vira aviso sem desfazer o LexFlow', async () => {
+  const ok = loadBilling();
+  const saved = plain(await ok.save({ name: 'Souza Sociedade de Advogados', taxId: '11.222.333/0001-81', email: '' }));
+  assert.equal(saved.success, true);
+  assert.equal(saved.message, undefined);
+  assert.deepEqual(plain(ok.calls.customerUpdates), [{ id: 'cus_1', name: 'Souza Sociedade de Advogados', cpfCnpj: '11222333000181', email: 'dona@souza.adv.br' }]);
+
+  const none = loadBilling({ providerCustomerId: null });
+  assert.equal(plain(await none.save({ name: 'X', taxId: '11222333000181' })).success, true);
+  assert.equal(none.calls.customerUpdates.length, 0, 'sem cliente no Asaas, nada a atualizar');
+
+  const refused = loadBilling({ updateError: new AsaasError('x', 400, ['O e-mail informado é inválido.']) });
+  const result = plain(await refused.save({ name: 'X', taxId: '11222333000181' }));
+  assert.equal(result.success, true);
+  assert.equal(refused.calls.upserts, 1);
+  assert.match(result.message, /Dados salvos no LexFlow, mas o Asaas recusou a atualização: O e-mail informado é inválido\./);
+
+  const down = loadBilling({ updateError: new AsaasError('x', 503, []) });
+  assert.match(plain(await down.save({ name: 'X', taxId: '11222333000181' })).message, /não foi possível atualizá-los no Asaas agora/);
 });
