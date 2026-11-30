@@ -42,6 +42,17 @@ import {
   hasPermission,
 } from "@/lib/permissions";
 
+import {
+  getGooglePersonalEvents,
+} from "@/features/agenda/services/get-google-personal-events";
+
+import type {
+  GoogleAgendaEvent,
+} from "@/features/agenda/lib/google-events";
+
+// Itens mostrados em "Próximos compromissos".
+const UPCOMING_LIMIT = 6;
+
 const TIME_ZONE =
   "America/Sao_Paulo";
 
@@ -466,6 +477,76 @@ function getWorkPeriodRank(
   }
 }
 
+/* Evento do Google da pessoa na lista do painel: abre no Google. */
+function GoogleUpcomingRow({
+  event,
+  todayKey,
+}: {
+  event: GoogleAgendaEvent;
+  todayKey: string;
+}) {
+  const difference =
+    getDayDifference(
+      event.dateKey,
+      todayKey,
+    );
+
+  const day =
+    difference === 0
+      ? "Hoje"
+      : difference === 1
+        ? "Amanhã"
+        : formatShortDate(
+          new Date(`${event.dateKey}T12:00:00.000Z`),
+        );
+
+  const content = (
+    <>
+      <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted">
+        <span
+          aria-hidden="true"
+          className="size-2.5 rounded-full"
+          style={{ backgroundColor: event.color }}
+        />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">
+          {event.title}
+        </p>
+
+        <p className="mt-0.5 truncate text-sm text-muted-foreground">
+          Google Agenda
+        </p>
+
+        <p className="mt-2 text-xs font-medium text-blue-700 dark:text-blue-300">
+          {event.time ? `${day}, ${event.time}` : day}
+        </p>
+      </div>
+    </>
+  );
+
+  const className =
+    "flex items-start gap-3 px-4 py-4 transition hover:bg-muted/30 sm:px-5";
+
+  return event.htmlLink ? (
+    <a
+      href={event.htmlLink}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={className}
+    >
+      {content}
+
+      <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground" />
+    </a>
+  ) : (
+    <div className={className}>
+      {content}
+    </div>
+  );
+}
+
 export default async function DashboardPage() {
   const {
     user,
@@ -521,6 +602,20 @@ export default async function DashboardPage() {
     localDateStart(
       eightDaysKey,
     );
+
+  /*
+   * Eventos que a pessoa criou direto no Google, só para ela, como na
+   * agenda. Se o Google falhar, o painel abre sem eles.
+   */
+  const googleUpcomingPromise =
+    canViewAgenda
+      ? getGooglePersonalEvents({
+          workspaceId: workspace.id,
+          userId: user.id,
+          fromKey: todayKey,
+          toKeyExclusive: eightDaysKey,
+        })
+      : Promise.resolve({ status: "not-connected" as const, events: [] });
 
   const [
     overdueAgendaCount,
@@ -690,7 +785,7 @@ export default async function DashboardPage() {
           ],
 
           take:
-            6,
+            30,
         })
         : Promise.resolve(
           [],
@@ -837,6 +932,29 @@ export default async function DashboardPage() {
           0,
         ),
     ]);
+
+  const googleUpcoming =
+    await googleUpcomingPromise;
+
+  // Escritório e Google juntos, do mais próximo ao mais distante.
+  const upcomingItems = [
+    ...upcomingAgenda.map((task) => ({
+      kind: "task" as const,
+      key: `tarefa-${task.id}`,
+      sortKey: `${getSaoPauloDateKey(task.startsAt ?? task.dueDate)} ${task.startsAt ? formatTime(task.startsAt) : ""}`,
+      task,
+    })),
+    ...googleUpcoming.events
+      .filter((event) => event.dateKey >= todayKey)
+      .map((event) => ({
+        kind: "google" as const,
+        key: `google-${event.id}`,
+        sortKey: `${event.dateKey} ${event.time ?? ""}`,
+        event,
+      })),
+  ]
+    .sort((first, second) => first.sortKey.localeCompare(second.sortKey))
+    .slice(0, UPCOMING_LIMIT);
 
   const workItems =
     [...workItemsResult]
@@ -1167,7 +1285,7 @@ export default async function DashboardPage() {
                 linkLabel="Ver agenda"
                 tone="blue"
               >
-                {upcomingAgenda.length ===
+                {upcomingItems.length ===
                   0 ? (
                   <EmptyState>
                     Nenhum compromisso ou prazo
@@ -1175,8 +1293,20 @@ export default async function DashboardPage() {
                   </EmptyState>
                 ) : (
                   <div className="divide-y">
-                    {upcomingAgenda.map(
-                      (task) => {
+                    {upcomingItems.map(
+                      (item) => {
+                        if (item.kind === "google") {
+                          return (
+                            <GoogleUpcomingRow
+                              key={item.key}
+                              event={item.event}
+                              todayKey={todayKey}
+                            />
+                          );
+                        }
+
+                        const task = item.task;
+
                         const href =
                           task.caseId &&
                             task.clientId
