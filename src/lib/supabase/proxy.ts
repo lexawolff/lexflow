@@ -16,6 +16,8 @@ function isPublicRoute(
   pathname: string,
 ): boolean {
   return (
+    // Página inicial: apresentação pública (quem entrou vai ao painel).
+    pathname === "/" ||
     pathname === "/login" ||
     pathname === "/cadastro" ||
     pathname === "/termos" ||

@@ -352,6 +352,8 @@ test('webhook: cobrança avulsa, assinatura desconhecida e falha na sincronizaç
 test('rotas públicas: avisos do Asaas passam pelo middleware; o resto de /api continua protegido', () => {
   const { isPublicRoute } = load('lib/supabase/proxy.ts', ['isPublicRoute']);
   assert.equal(isPublicRoute('/api/webhooks/asaas'), true);
+  assert.equal(isPublicRoute('/'), true, 'página inicial pública (apresentação)');
+  assert.equal(isPublicRoute('/dashboard'), false);
   assert.equal(isPublicRoute('/api/google-calendar/connect'), false);
 });
 

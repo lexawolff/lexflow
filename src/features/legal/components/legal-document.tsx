@@ -31,7 +31,7 @@ export function LegalDocument({
       <article className="mx-auto w-full max-w-3xl rounded-3xl border bg-card p-6 shadow-sm sm:p-10">
         <header className="border-b pb-6">
           <Link
-            href="/login"
+            href="/"
             className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground transition hover:text-foreground"
           >
             <Scale className="size-4" />
