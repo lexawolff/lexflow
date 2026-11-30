@@ -89,6 +89,7 @@ export async function GET(
    */
   let signupRejected = false;
   let signupIncomplete = false;
+  let signupClosed = false;
 
   if (ok) {
     try {
@@ -104,6 +105,14 @@ export async function GET(
         await refreshSessionAfterSignup(supabase);
       } else if (result === "rejected") {
         signupRejected = true;
+        await supabase.auth.signOut({ scope: "local" });
+      } else if (
+        result === "not-eligible" &&
+        next === "/dashboard"
+      ) {
+        // Sem escritório e sem poder criar um (cadastro fechado, por
+        // exemplo): o painel não abriria.
+        signupClosed = true;
         await supabase.auth.signOut({ scope: "local" });
       }
     } catch {
@@ -126,6 +135,9 @@ export async function GET(
   } else if (signupIncomplete) {
     destination.pathname = "/login";
     destination.searchParams.set("erro", "cadastro-pendente");
+  } else if (signupClosed) {
+    destination.pathname = "/login";
+    destination.searchParams.set("erro", "cadastro-fechado");
   } else if (ok) {
     destination.pathname = next;
   } else {

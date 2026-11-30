@@ -341,7 +341,7 @@ test('login: conta do Auth sem cadastro válido continua sem acesso', async () =
 });
 
 // ---------- Retorno do link de confirmação ----------
-function loadCallback({ exchangeError = null, user = confirmedUser(), db }) {
+function loadCallback({ exchangeError = null, user = confirmedUser(), db, env = { NODE_ENV: 'development' } }) {
   const provisioned = [];
   const refreshed = { count: 0, signOut: 0 };
   const { GET } = load('app/auth/callback/route.ts', ['GET'], {
@@ -355,7 +355,7 @@ function loadCallback({ exchangeError = null, user = confirmedUser(), db }) {
     } }),
     refreshSessionAfterSignup: async (client) => client.auth.refreshSession(),
     // A rota só conhece o resultado; a regra fica na biblioteca.
-    provisionSignupAccount: async (authUser) => { provisioned.push(authUser.id); return loadSignupLib({ NODE_ENV: 'development' }, db).provisionSignupAccount(authUser); },
+    provisionSignupAccount: async (authUser) => { provisioned.push(authUser.id); return loadSignupLib(env, db).provisionSignupAccount(authUser); },
   });
   const call = (path) => {
     const url = new URL(`http://localhost:3000${path}`);
@@ -1347,4 +1347,16 @@ test('CAPTCHA no login: token repassado; recusa não vira "senha inválida"', as
   assert.match(result.error, /verificação de segurança/);
   assert.doesNotMatch(result.error, /senha inválidos/);
   assert.equal(refused.calls.signIn.options.captchaToken, 'vencido');
+});
+
+test('retorno do e-mail: com o cadastro fechado, a confirmação leva ao login com aviso, não ao painel', async () => {
+  const { db, state } = makeDb();
+  const ctx = loadCallback({ db, env: { NODE_ENV: 'production' } });
+  const response = await ctx.call('/auth/callback?token_hash=hash%2B1&type=email&next=%2Fdashboard');
+  assert.equal(response.location, 'http://localhost:3000/login?erro=cadastro-fechado');
+  assert.equal(ctx.refreshed.signOut, 1, 'sessão encerrada: o painel não abriria sem escritório');
+  assert.equal(state.workspaces.length, 0);
+
+  const recovery = loadCallback({ db: makeDb().db, env: { NODE_ENV: 'production' } });
+  assert.equal((await recovery.call('/auth/callback?token_hash=hash%2B1&type=recovery&next=%2Fredefinir-senha')).location, 'http://localhost:3000/redefinir-senha', 'recuperação de senha não muda');
 });

@@ -91,6 +91,17 @@ export default async function LoginPage({
         </div>
       ) : null}
 
+      {erro === "cadastro-fechado" ? (
+        <div
+          role="alert"
+          className="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/20 dark:text-amber-300"
+        >
+          Seu e-mail foi confirmado, mas o cadastro de novos escritórios está
+          fechado no momento. Quando ele abrir, entre com seu e-mail e senha
+          para concluir.
+        </div>
+      ) : null}
+
       {erro === "cadastro-indisponivel" ? (
         <div
           role="alert"
