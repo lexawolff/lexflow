@@ -9,7 +9,7 @@ import "server-only";
  */
 export const LEGAL_VERSION = "1.0";
 
-export const LEGAL_UPDATED_AT = "24/11/2026";
+export const LEGAL_UPDATED_AT = "30/11/2026";
 
 /*
  * E-mail público de contato, suporte e privacidade.

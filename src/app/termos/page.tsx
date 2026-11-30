@@ -132,9 +132,11 @@ export default function TermosPage() {
         </p>
 
         <p>
-          A integração com o Google Agenda é opcional e sincroniza apenas os
-          compromissos criados no LexFlow. Eventos pessoais da conta Google do
-          Usuário não são trazidos para o sistema.
+          A integração com o Google Agenda é opcional. Ela envia ao Google os
+          compromissos do escritório e mostra ao próprio Usuário, apenas para
+          ele, os eventos da sua conta Google na agenda do LexFlow, sem
+          gravá-los. Um evento do Google só passa a fazer parte do escritório
+          quando o próprio Usuário escolhe importá-lo.
         </p>
       </LegalSection>
 
