@@ -90,6 +90,22 @@ export type TaskGoogleSyncResult =
       error: string;
     };
 
+/*
+ * Aviso para a tela quando o LexFlow salvou, mas o Google Agenda não
+ * recebeu a alteração.
+ */
+export function googleSyncWarning(
+  result: TaskGoogleSyncResult,
+): string | null {
+  if (result.success) {
+    return null;
+  }
+
+  return result.reason === "reauth-required"
+    ? "Salvo no LexFlow, mas não enviado ao Google Agenda: a conexão com a conta Google expirou. Reconecte em Configurações > Integrações."
+    : "Salvo no LexFlow, mas não foi possível enviar ao Google Agenda agora. Use \"Sincronizar agora\" em Configurações > Integrações.";
+}
+
 /* =========================================
    DATAS
 ========================================= */
@@ -266,6 +282,10 @@ function buildGoogleEvent(
       location:
         task.location ??
         undefined,
+
+      // Um evento apagado no Google volta enquanto a tarefa estiver ativa.
+      status:
+        "confirmed",
 
       extendedProperties: {
         private: {

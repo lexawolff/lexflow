@@ -4,11 +4,27 @@ import {
   google,
 } from "googleapis";
 
+// Permissão de ver e editar eventos: sem ela, nada sincroniza.
+export const GOOGLE_CALENDAR_EVENTS_SCOPE =
+  "https://www.googleapis.com/auth/calendar.events";
+
 export const GOOGLE_CALENDAR_SCOPES = [
   "openid",
   "email",
-  "https://www.googleapis.com/auth/calendar.events",
+  GOOGLE_CALENDAR_EVENTS_SCOPE,
 ];
+
+/*
+ * O Google deixa a pessoa desmarcar permissões na tela de autorização.
+ * Confere se a da agenda foi mesmo concedida.
+ */
+export function hasCalendarEventsScope(
+  grantedScopes: string | null | undefined,
+): boolean {
+  return (grantedScopes ?? "")
+    .split(" ")
+    .includes(GOOGLE_CALENDAR_EVENTS_SCOPE);
+}
 
 function requireGoogleEnv(
   name:

@@ -29,6 +29,7 @@ import {
 } from "../schemas/agenda-task-actions-schema";
 
 import {
+  googleSyncWarning,
   syncTaskToGoogleCalendar,
 } from "../services/sync-task-google-calendar";
 
@@ -220,6 +221,11 @@ async function updateAgendaTaskStatusImpl(
     );
   }
 
+  const googleWarning =
+    googleSyncWarning(
+      googleSync,
+    );
+
   revalidateAgenda({
     clientId:
       task.clientId,
@@ -230,6 +236,7 @@ async function updateAgendaTaskStatusImpl(
 
   return {
     success: true,
+    googleWarning,
   };
 }
 

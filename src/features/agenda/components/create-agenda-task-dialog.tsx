@@ -32,6 +32,10 @@ import {
 } from "next/navigation";
 
 import {
+  toast,
+} from "sonner";
+
+import {
   BriefcaseBusiness,
   CalendarDays,
   CalendarPlus,
@@ -545,9 +549,17 @@ export function CreateAgendaTaskDialog({
                 values.description,
               );
 
-              await throwOnFailure(createAgendaTask)(
-                formData,
-              );
+              const result =
+                await throwOnFailure(createAgendaTask)(
+                  formData,
+                );
+
+              if (result.googleWarning) {
+                toast.warning(
+                  result.googleWarning,
+                  { duration: 10000 },
+                );
+              }
 
               reset(
                 defaultValues,

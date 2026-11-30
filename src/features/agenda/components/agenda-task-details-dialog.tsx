@@ -5,6 +5,22 @@ import {
 } from "@/lib/actions/action-result";
 
 import {
+  toast,
+} from "sonner";
+
+// Aviso de que o Google Agenda não recebeu a alteração.
+function showGoogleWarning(
+  result: { googleWarning?: string | null },
+) {
+  if (result.googleWarning) {
+    toast.warning(
+      result.googleWarning,
+      { duration: 10000 },
+    );
+  }
+}
+
+import {
   useEffect,
   useMemo,
   useState,
@@ -467,8 +483,10 @@ export function AgendaTaskDetailsDialog({
             action,
           );
 
-          await throwOnFailure(updateAgendaTaskStatus)(
-            formData,
+          showGoogleWarning(
+            await throwOnFailure(updateAgendaTaskStatus)(
+              formData,
+            ),
           );
 
           onOpenChange(
@@ -512,8 +530,10 @@ export function AgendaTaskDetailsDialog({
             currentTask.id,
           );
 
-          await throwOnFailure(deleteAgendaTask)(
-            formData,
+          showGoogleWarning(
+            await throwOnFailure(deleteAgendaTask)(
+              formData,
+            ),
           );
 
           onOpenChange(
@@ -1130,8 +1150,10 @@ function EditTaskContent({
                 values.description,
               );
 
-              await throwOnFailure(updateAgendaTask)(
-                formData,
+              showGoogleWarning(
+                await throwOnFailure(updateAgendaTask)(
+                  formData,
+                ),
               );
 
               onSuccess();

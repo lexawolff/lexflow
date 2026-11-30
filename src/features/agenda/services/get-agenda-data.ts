@@ -3,6 +3,7 @@ import {
 } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { officeDateTimeToUtc } from "@/lib/format/date";
 import { getDefaultWorkspace } from "@/lib/workspace";
 
 import type {
@@ -199,8 +200,9 @@ function getMonthGridRange(
 function localDateStart(
   dateKey: string,
 ): Date {
-  return new Date(
-    `${dateKey}T00:00:00-03:00`,
+  return officeDateTimeToUtc(
+    dateKey,
+    "00:00",
   );
 }
 

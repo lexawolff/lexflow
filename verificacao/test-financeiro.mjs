@@ -171,6 +171,7 @@ test('agenda: total real de atrasadas e quadro "Hoje" independentes do mês exib
   const taskRow = (id, dueDate) => ({ id, clientId: null, caseId: null, title: id, description: null, type: 'OUTRO', status: 'PENDENTE', startsAt: null, dueDate, completedAt: null, location: null, googleEventId: null, createdAt: dueDate, updatedAt: dueDate, client: null, case: null });
   const { getAgendaData } = load('features/agenda/services/get-agenda-data.ts', ['getAgendaData'], {
     TaskStatus,
+    officeDateTimeToUtc: load('lib/format/date.ts', ['officeDateTimeToUtc']).officeDateTimeToUtc,
     getDefaultWorkspace: async () => ({ id: 'w1' }),
     prisma: {
       task: {

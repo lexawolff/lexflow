@@ -83,6 +83,10 @@ async function deleteAgendaTaskImpl(
     );
   }
 
+  let googleWarning:
+    string | null =
+    null;
+
   if (
     task.googleEventId &&
     task.googleConnectionId
@@ -102,9 +106,19 @@ async function deleteAgendaTaskImpl(
         googleSync.error,
       );
 
-      throw new ActionError(
-        "Não foi possível excluir o compromisso porque o evento vinculado ao Google Agenda não pôde ser removido. Tente novamente ou desconecte a integração antes de excluir.",
-      );
+      /*
+       * Conexão expirada (às vezes de outro membro) não trava a exclusão
+       * no escritório: o evento fica na agenda daquela pessoa. Só uma
+       * falha passageira do Google impede, para não deixar evento órfão.
+       */
+      if (googleSync.reason !== "reauth-required") {
+        throw new ActionError(
+          "Não foi possível excluir o compromisso porque o evento vinculado ao Google Agenda não pôde ser removido. Tente novamente em instantes.",
+        );
+      }
+
+      googleWarning =
+        "Compromisso excluído. O evento continua na agenda Google vinculada, porque a conexão com a conta Google expirou; apague-o por lá.";
     }
   }
 
@@ -137,6 +151,7 @@ async function deleteAgendaTaskImpl(
 
   return {
     success: true,
+    googleWarning,
   };
 }
 

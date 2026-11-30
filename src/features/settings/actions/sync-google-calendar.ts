@@ -29,13 +29,7 @@ export type SyncGoogleCalendarActionResult =
   | {
       success: true;
 
-      imported:
-        number;
-
       updated:
-        number;
-
-      cancelled:
         number;
 
       exported:
@@ -105,10 +99,17 @@ export async function syncGoogleCalendarAction(): Promise<SyncGoogleCalendarActi
       },
     });
 
-  if (!connection) {
+  // Desconectada: sem sincronização ligada e sem chave guardada.
+  if (
+    !connection ||
+    !connection.refreshTokenEncrypted ||
+    (
+      !connection.syncFromGoogle &&
+      !connection.syncToGoogle
+    )
+  ) {
     return {
       success: false,
-
       error:
         "Nenhuma conta Google Agenda está conectada.",
     };

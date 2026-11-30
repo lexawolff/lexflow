@@ -21,10 +21,15 @@ import {
 } from "@/lib/prisma";
 
 import {
+  officeDateTimeToUtc,
+} from "@/lib/format/date";
+
+import {
   updateAgendaTaskSchema,
 } from "../schemas/agenda-task-actions-schema";
 
 import {
+  googleSyncWarning,
   syncTaskToGoogleCalendar,
 } from "../services/sync-task-google-calendar";
 
@@ -58,8 +63,9 @@ function buildStartsAt(
     return null;
   }
 
-  return new Date(
-    `${dateKey}T${time}:00-03:00`,
+  return officeDateTimeToUtc(
+    dateKey,
+    time,
   );
 }
 
@@ -296,6 +302,11 @@ async function updateAgendaTaskImpl(
     );
   }
 
+  const googleWarning =
+    googleSyncWarning(
+      googleSync,
+    );
+
   revalidateAgenda({
     clientId:
       existing.clientId,
@@ -313,6 +324,7 @@ async function updateAgendaTaskImpl(
 
   return {
     success: true,
+    googleWarning,
   };
 }
 

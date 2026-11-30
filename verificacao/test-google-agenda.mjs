@@ -16,11 +16,12 @@ const TaskStatus = { PENDENTE: 'PENDENTE', EM_ANDAMENTO: 'EM_ANDAMENTO', CONCLUI
 const TaskType = { OUTRO: 'OUTRO', AUDIENCIA: 'AUDIENCIA' };
 
 function setup(tasks = []) {
-  const state = { tasks: structuredClone(tasks), created: [], updated: [] };
+  const state = { tasks: structuredClone(tasks), created: [], updated: [], lookups: 0 };
   const matches = (row, where) => Object.entries(where).every(([key, value]) => row[key] === value);
   const prisma = {
     task: {
-      findFirst: async ({ where }) => state.tasks.find((row) => matches(row, where)) ?? null,
+      findFirst: async ({ where }) => { state.lookups += 1; return state.tasks.find((row) => matches(row, where)) ?? null; },
+      findMany: async ({ where }) => state.tasks.filter((row) => row.googleConnectionId === where.googleConnectionId && row.googleEventId),
       create: async ({ data }) => { state.created.push(data); return data; },
       update: async ({ where, data }) => { state.updated.push({ id: where.id, data }); return data; },
     },
@@ -28,12 +29,22 @@ function setup(tasks = []) {
   const ts = readFileSync(resolve(root, 'src/features/settings/services/sync-google-calendar.ts'), 'utf8');
   const js = typescript.transpileModule(ts, { compilerOptions: { target: typescript.ScriptTarget.ES2022, module: typescript.ModuleKind.ESNext } })
     .outputText.replace(/^import[\s\S]*?;\s*/gm, '').replace(/\bexport\s+/g, '');
-  const { applyGoogleEvent } = runInNewContext(`${js}\n;({ applyGoogleEvent })`, {
-    prisma, TaskSource, TaskStatus, TaskType, console, Intl, Date,
+  const lib = runInNewContext(`${js}\n;({ applyGoogleEvent, pullGoogleChanges, buildGoogleEvent })`, {
+    prisma, TaskSource, TaskStatus, TaskType, console, Intl, Date, Set,
     google: {}, decryptSecret: () => '', createGoogleOAuthClient: () => ({}),
   });
-  return { apply: (event) => applyGoogleEvent(connection, event), state };
+  return {
+    apply: (event) => applyGoogleEvent(connection, event),
+    pull: (items) => lib.pullGoogleChanges(connection, { events: { list: async () => ({ data: { items, nextSyncToken: 'token-novo' } }) } }, null),
+    buildGoogleEvent: lib.buildGoogleEvent,
+    state,
+  };
+  function applyGoogleEvent(...args) { return lib.applyGoogleEvent(...args); }
 }
+
+// Tarefa do LexFlow alterada pela última vez há um dia.
+const earlier = new Date(Date.now() - 24 * 60 * 60 * 1000);
+const lexflowTask = (extra = {}) => ({ id: 't-lexflow', workspaceId: 'w1', title: 'Audiência', source: 'LEXFLOW', status: 'PENDENTE', googleConnectionId: 'conn-1', googleEventId: 'g-lexflow', updatedAt: earlier, ...extra });
 
 const connection = { id: 'conn-1', workspaceId: 'w1', userId: 'u1', calendarId: 'primary' };
 const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -44,12 +55,12 @@ const lexflowTag = (taskId) => ({ extendedProperties: { private: { lexflowTaskId
 test('evento pessoal novo do Google não vira tarefa do escritório', async () => {
   const ctx = setup();
   const result = await ctx.apply({ id: 'g-pessoal', summary: 'Consulta médica', status: 'confirmed', ...timed });
-  assert.equal(result.imported, 0);
-  assert.equal(ctx.state.created.length, 0);
+  assert.equal(result.updated, 0);
+  assert.equal(ctx.state.created.length + ctx.state.updated.length, 0);
 });
 
 test('evento pessoal já importado deixa de ser atualizado ou cancelado', async () => {
-  const legacy = { id: 't-legado', workspaceId: 'w1', source: 'GOOGLE_CALENDAR', status: 'PENDENTE', googleConnectionId: 'conn-1', googleEventId: 'g-antigo' };
+  const legacy = { id: 't-legado', workspaceId: 'w1', source: 'GOOGLE_CALENDAR', status: 'PENDENTE', googleConnectionId: 'conn-1', googleEventId: 'g-antigo', updatedAt: earlier };
   const ctx = setup([legacy]);
   await ctx.apply({ id: 'g-antigo', summary: 'Novo título pessoal', status: 'confirmed', ...timed });
   await ctx.apply({ id: 'g-antigo', status: 'cancelled' });
@@ -57,18 +68,46 @@ test('evento pessoal já importado deixa de ser atualizado ou cancelado', async 
 });
 
 test('compromisso criado no LexFlow continua sincronizando a partir do Google', async () => {
-  const task = { id: 't-lexflow', workspaceId: 'w1', source: 'LEXFLOW', status: 'PENDENTE', googleConnectionId: 'conn-1', googleEventId: 'g-lexflow' };
-  const ctx = setup([task]);
-  const moved = await ctx.apply({ id: 'g-lexflow', summary: 'Audiência remarcada', status: 'confirmed', ...timed, ...lexflowTag('t-lexflow') });
+  const ctx = setup([lexflowTask()]);
+  const moved = await ctx.apply({ id: 'g-lexflow', summary: 'Audiência remarcada', status: 'confirmed', updated: new Date().toISOString(), ...timed, ...lexflowTag('t-lexflow') });
   assert.equal(moved.updated, 1);
   assert.equal(ctx.state.updated[0].data.title, 'Audiência remarcada');
+});
 
-  const cancelled = await ctx.apply({ id: 'g-lexflow', status: 'cancelled', ...lexflowTag('t-lexflow') });
-  assert.equal(cancelled.cancelled, 1);
+test('apagar o evento no Google não cancela o compromisso no LexFlow', async () => {
+  const ctx = setup([lexflowTask()]);
+  const result = await ctx.apply({ id: 'g-lexflow', status: 'cancelled', updated: new Date().toISOString(), ...lexflowTag('t-lexflow') });
+  assert.equal(result.updated, 0);
+  assert.equal(ctx.state.updated.length, 0, 'status e dados ficam como estão');
+  assert.equal(ctx.buildGoogleEvent({ ...lexflowTask(), dueDate: tomorrow, startsAt: null, endsAt: null, description: null, location: null }).status, 'confirmed', 'o próximo envio restaura o evento');
+});
+
+test('vence a versão mais recente: alteração do LexFlow posterior ao evento não é sobrescrita', async () => {
+  const changedInLexFlow = setup([lexflowTask({ updatedAt: new Date() })]);
+  const stale = await changedInLexFlow.apply({ id: 'g-lexflow', summary: 'Data antiga do Google', status: 'confirmed', updated: earlier.toISOString(), ...timed, ...lexflowTag('t-lexflow') });
+  assert.equal(stale.updated, 0);
+  assert.equal(changedInLexFlow.state.updated.length, 0, 'o envio é que atualiza o Google');
+
+  const changedInGoogle = setup([lexflowTask()]);
+  const fresh = await changedInGoogle.apply({ id: 'g-lexflow', summary: 'Remarcada no Google', status: 'confirmed', updated: new Date().toISOString(), ...timed, ...lexflowTag('t-lexflow') });
+  assert.equal(fresh.updated, 1);
+});
+
+test('leitura completa: eventos pessoais são pulados sem consultar o banco', async () => {
+  const ctx = setup([lexflowTask(), lexflowTask({ id: 't-antiga', googleEventId: 'g-sem-marca' })]);
+  const personal = Array.from({ length: 200 }, (_, index) => ({ id: `g-pessoal-${index}`, summary: 'Pessoal', status: 'confirmed', ...timed }));
+  const result = await ctx.pull([
+    ...personal,
+    { id: 'g-lexflow', summary: 'Com marca', status: 'confirmed', updated: new Date().toISOString(), ...timed, ...lexflowTag('t-lexflow') },
+    { id: 'g-sem-marca', summary: 'Sem marca, ligado', status: 'confirmed', updated: new Date().toISOString(), ...timed },
+  ]);
+  assert.equal(result.updated, 2);
+  assert.equal(result.nextSyncToken, 'token-novo');
+  assert.ok(ctx.state.lookups <= 4, `consultas ao banco: ${ctx.state.lookups}`);
 });
 
 test('tarefa do LexFlow publicada sem marca (versão antiga) continua sincronizando', async () => {
-  const task = { id: 't-antiga', workspaceId: 'w1', source: 'LEXFLOW', status: 'PENDENTE', googleConnectionId: 'conn-1', googleEventId: 'g-sem-marca' };
+  const task = { id: 't-antiga', workspaceId: 'w1', source: 'LEXFLOW', status: 'PENDENTE', googleConnectionId: 'conn-1', googleEventId: 'g-sem-marca', updatedAt: earlier };
   const ctx = setup([task]);
   const result = await ctx.apply({ id: 'g-sem-marca', summary: 'Perícia', status: 'confirmed', ...timed });
   assert.equal(result.updated, 1);
@@ -77,6 +116,112 @@ test('tarefa do LexFlow publicada sem marca (versão antiga) continua sincroniza
 test('evento marcado de outro escritório é ignorado', async () => {
   const ctx = setup();
   const result = await ctx.apply({ id: 'g-outro', summary: 'X', status: 'confirmed', ...timed, extendedProperties: { private: { lexflowTaskId: 't9', lexflowWorkspaceId: 'w2' } } });
-  assert.deepEqual([result.imported, result.updated], [0, 0]);
+  assert.equal(result.updated, 0);
   assert.equal(ctx.state.created.length + ctx.state.updated.length, 0);
+});
+
+// ---------- Utilitários usados pelas correções ----------
+function loadModule(file, names, deps = {}) {
+  const ts = readFileSync(resolve(root, 'src', file), 'utf8');
+  const js = typescript.transpileModule(ts, { compilerOptions: { target: typescript.ScriptTarget.ES2022, module: typescript.ModuleKind.ESNext } })
+    .outputText.replace(/^export\s*\{\s*\};?\s*$/gm, '').replace(/^import[\s\S]*?;\s*/gm, '').replace(/\bexport\s+/g, '');
+  return runInNewContext(`${js}\n;({${names.join(',')}})`, { console, Intl, Date, FormData, URL, ...deps });
+}
+
+test('fuso do escritório: hora digitada vira o instante certo, seguindo as regras do fuso', () => {
+  const { officeDateTimeToUtc } = loadModule('lib/format/date.ts', ['officeDateTimeToUtc']);
+  assert.equal(officeDateTimeToUtc('2026-11-30', '14:30').toISOString(), '2026-11-30T17:30:00.000Z');
+  assert.equal(officeDateTimeToUtc('2026-11-30', '00:00').toISOString(), '2026-11-30T03:00:00.000Z');
+  assert.equal(officeDateTimeToUtc('2026-12-31', '23:15').toISOString(), '2027-01-01T02:15:00.000Z');
+  // Dezembro de 2018 tinha horário de verão (UTC-2): o cálculo acompanha.
+  assert.equal(officeDateTimeToUtc('2018-12-01', '14:00').toISOString(), '2018-12-01T16:00:00.000Z');
+});
+
+test('Google: permissão da agenda conferida no retorno da autorização', () => {
+  const { hasCalendarEventsScope } = loadModule('lib/google-calendar.ts', ['hasCalendarEventsScope', 'GOOGLE_CALENDAR_EVENTS_SCOPE']);
+  assert.equal(hasCalendarEventsScope('openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/calendar.events'), true);
+  assert.equal(hasCalendarEventsScope('openid https://www.googleapis.com/auth/userinfo.email'), false);
+  assert.equal(hasCalendarEventsScope('https://www.googleapis.com/auth/calendar.events.readonly'), false);
+  assert.equal(hasCalendarEventsScope(undefined), false);
+});
+
+test('Google: aviso na tela quando o LexFlow salvou e o Google não recebeu', () => {
+  const { googleSyncWarning } = loadModule('features/agenda/services/sync-task-google-calendar.ts', ['googleSyncWarning'], { TaskStatus });
+  assert.equal(googleSyncWarning({ success: true, synced: true, action: 'created' }), null);
+  assert.equal(googleSyncWarning({ success: true, synced: false, reason: 'not-connected' }), null);
+  assert.match(googleSyncWarning({ success: false, synced: false, reason: 'reauth-required', error: 'x' }), /conexão com a conta Google expirou/);
+  assert.match(googleSyncWarning({ success: false, synced: false, reason: 'google-error', error: 'x' }), /Sincronizar agora/);
+});
+
+class ActionError extends Error {}
+
+function loadDelete(googleResult) {
+  const calls = { deleted: [] };
+  const { deleteAgendaTask } = loadModule('features/agenda/actions/delete-agenda-task.ts', ['deleteAgendaTask'], {
+    ActionError,
+    runAction: async (handler) => { try { return await handler(); } catch (error) { if (error instanceof ActionError) return { actionError: error.message }; throw error; } },
+    revalidatePath: () => {},
+    requireWorkspacePermission: async () => ({ workspace: { id: 'w1' } }),
+    deleteAgendaTaskSchema: { safeParse: (value) => ({ success: true, data: value }) },
+    deleteTaskFromGoogleCalendar: async () => googleResult,
+    prisma: { task: {
+      findFirst: async () => ({ id: 't1', clientId: null, caseId: null, googleEventId: 'g1', googleConnectionId: 'conn-outro' }),
+      delete: async ({ where }) => { calls.deleted.push(where.id); },
+    } },
+  });
+  const form = new FormData();
+  form.set('taskId', 't1');
+  return { calls, run: () => deleteAgendaTask(form) };
+}
+
+test('excluir compromisso: conexão Google vencida não trava o escritório; falha passageira trava', async () => {
+  const expired = loadDelete({ success: false, synced: false, reason: 'reauth-required', error: 'x' });
+  const result = await expired.run();
+  assert.equal(result.success, true);
+  assert.match(result.googleWarning, /O evento continua na agenda Google vinculada/);
+  assert.deepEqual(expired.calls.deleted, ['t1']);
+
+  const transient = loadDelete({ success: false, synced: false, reason: 'google-error', error: 'x' });
+  assert.match((await transient.run()).actionError, /Tente novamente em instantes/);
+  assert.deepEqual(transient.calls.deleted, []);
+
+  const ok = loadDelete({ success: true, synced: true, action: 'deleted' });
+  assert.equal((await ok.run()).googleWarning, null);
+});
+
+test('desconectar: a chave do Google é apagada, mesmo se a revogação falhar', async () => {
+  const updates = [];
+  const { disconnectGoogleCalendarAction } = loadModule('features/settings/actions/disconnect-google-calendar.ts', ['disconnectGoogleCalendarAction'], {
+    safeErrorSummary: () => ({}),
+    revalidatePath: () => {},
+    requireCurrentUser: async () => ({ id: 'u1' }),
+    getCurrentWorkspaceAccess: async () => ({ workspace: { id: 'w1' } }),
+    decryptSecret: () => 'refresh-token',
+    createGoogleOAuthClient: () => ({ revokeToken: async () => { throw new Error('Google fora do ar'); } }),
+    prisma: { googleCalendarConnection: {
+      findUnique: async () => ({ id: 'conn-1', refreshTokenEncrypted: 'cifrado' }),
+      update: async ({ data }) => { updates.push(data); },
+    } },
+  });
+  assert.equal((await disconnectGoogleCalendarAction()).success, true);
+  assert.equal(updates[0].refreshTokenEncrypted, '');
+  assert.equal(updates[0].syncFromGoogle, false);
+  assert.equal(updates[0].syncToGoogle, false);
+});
+
+test('sincronizar agora: conta desconectada não chama o Google', async () => {
+  let synced = 0;
+  const { syncGoogleCalendarAction } = loadModule('features/settings/actions/sync-google-calendar.ts', ['syncGoogleCalendarAction'], {
+    GOOGLE_REAUTH_MESSAGE: 'reconecte', isGoogleReauthRequired: () => false, safeErrorSummary: () => ({}),
+    revalidatePath: () => {},
+    requireCurrentUser: async () => ({ id: 'u1' }),
+    getCurrentWorkspaceAccess: async () => ({ workspace: { id: 'w1' }, membership: {} }),
+    canUsePermission: () => true,
+    syncGoogleCalendar: async () => { synced += 1; return { updated: 0, exported: 0, skippedRecurring: 0 }; },
+    prisma: { googleCalendarConnection: { findUnique: async () => ({ id: 'conn-1', refreshTokenEncrypted: '', syncFromGoogle: false, syncToGoogle: false }) } },
+  });
+  const result = await syncGoogleCalendarAction();
+  assert.equal(result.success, false);
+  assert.match(result.error, /Nenhuma conta Google Agenda está conectada/);
+  assert.equal(synced, 0);
 });

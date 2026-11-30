@@ -158,7 +158,7 @@ export function GoogleCalendarIntegrationCard({
         }
 
         setSuccessMessage(
-          `Sincronização concluída: ${result.exported} enviado(s) ao Google, ${result.updated} atualizado(s) e ${result.cancelled} cancelado(s) a partir do Google.`,
+          `Sincronização concluída: ${result.exported} enviado(s) ao Google e ${result.updated} alteração(ões) recebida(s) do Google.`,
         );
 
         window.location.reload();

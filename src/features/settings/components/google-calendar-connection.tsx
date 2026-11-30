@@ -119,29 +119,11 @@ export function GoogleCalendarConnection({
           [];
 
         if (
-          result.imported >
-          0
-        ) {
-          pieces.push(
-            `${result.imported} novo(s) evento(s) importado(s)`,
-          );
-        }
-
-        if (
           result.updated >
           0
         ) {
           pieces.push(
-            `${result.updated} evento(s) atualizado(s)`,
-          );
-        }
-
-        if (
-          result.cancelled >
-          0
-        ) {
-          pieces.push(
-            `${result.cancelled} cancelamento(s) recebido(s)`,
+            `${result.updated} alteração(ões) recebida(s) do Google`,
           );
         }
 

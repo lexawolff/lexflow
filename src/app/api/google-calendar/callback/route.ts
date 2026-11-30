@@ -18,6 +18,7 @@ import {
 
 import {
   createGoogleOAuthClient,
+  hasCalendarEventsScope,
 } from "@/lib/google-calendar";
 
 import {
@@ -207,6 +208,24 @@ export async function GET(
       return redirectAndClearState(
         request,
         "error",
+      );
+    }
+
+    if (
+      !hasCalendarEventsScope(
+        tokens.scope,
+      )
+    ) {
+      // Sem a permissão da agenda, a autorização não serve: devolve ao Google.
+      await oauthClient
+        .revokeToken(
+          tokens.refresh_token,
+        )
+        .catch(() => undefined);
+
+      return redirectAndClearState(
+        request,
+        "missing_scope",
       );
     }
 

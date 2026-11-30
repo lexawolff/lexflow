@@ -3,7 +3,6 @@ import "server-only";
 import {
   TaskSource,
   TaskStatus,
-  TaskType,
 } from "@prisma/client";
 
 import {
@@ -53,13 +52,8 @@ type GoogleConnection = {
 };
 
 export type GoogleCalendarSyncResult = {
-  imported:
-    number;
-
+  // Alterações feitas no Google aplicadas no LexFlow.
   updated:
-    number;
-
-  cancelled:
     number;
 
   exported:
@@ -195,21 +189,6 @@ function getImportWindow() {
     from,
     until,
   };
-}
-
-function isInsideImportWindow(
-  dueDate: Date,
-): boolean {
-  const {
-    from,
-    until,
-  } =
-    getImportWindow();
-
-  return (
-    dueDate >= from &&
-    dueDate <= until
-  );
 }
 
 /* =========================================
@@ -427,32 +406,35 @@ async function findTaskForGoogleEvent(
    GOOGLE -> LEXFLOW
 ========================================= */
 
+type PullCounts = {
+  updated: number;
+  skippedRecurring: number;
+};
+
+const NOTHING: PullCounts = {
+  updated: 0,
+  skippedRecurring: 0,
+};
+
+/*
+ * Aplica no LexFlow uma alteração feita no Google. Só vale para
+ * compromissos do LexFlow: eventos pessoais do Google nunca viram tarefas.
+ *
+ * - Vence a versão mais recente: se a tarefa foi alterada no LexFlow
+ *   depois do evento, quem é atualizado é o Google (no envio).
+ * - Apagar o evento no Google não cancela a tarefa: enquanto ela estiver
+ *   ativa no LexFlow, o evento volta no próximo envio. Um prazo do
+ *   escritório não some por uma limpeza na agenda pessoal.
+ */
 async function applyGoogleEvent(
   connection:
     GoogleConnection,
 
   event:
     calendar_v3.Schema$Event,
-): Promise<{
-  imported:
-    number;
-
-  updated:
-    number;
-
-  cancelled:
-    number;
-
-  skippedRecurring:
-    number;
-}> {
+): Promise<PullCounts> {
   if (!event.id) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
+    return NOTHING;
   }
 
   const tag =
@@ -460,23 +442,31 @@ async function applyGoogleEvent(
       event,
     );
 
-  /*
-   * Um evento marcado como pertencente
-   * a outro workspace LexFlow nunca deve
-   * ser importado para este workspace.
-   */
+  // Evento de outro escritório do LexFlow.
   if (
     tag.isTagged &&
     tag.workspaceId &&
     tag.workspaceId !==
       connection.workspaceId
   ) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
+    return NOTHING;
+  }
+
+  // Apagado no Google: a tarefa continua; o envio recria o evento.
+  if (
+    event.status ===
+    "cancelled"
+  ) {
+    return NOTHING;
+  }
+
+  // Aniversário, local de trabalho, tempo de foco etc.
+  if (
+    event.eventType &&
+    event.eventType !==
+      "default"
+  ) {
+    return NOTHING;
   }
 
   const existingTask =
@@ -486,149 +476,27 @@ async function applyGoogleEvent(
     );
 
   /*
-   * Se o evento foi criado pelo próprio
-   * LexFlow, mas a Task correspondente
-   * já não existe, não o transformamos
-   * em uma nova Task importada.
-   *
-   * Isso evita a reimportação de eventos
-   * órfãos deixados por versões antigas.
+   * Só compromissos do LexFlow: com a marca do LexFlow ou, em versões
+   * antigas que publicavam sem a marca, ligados a uma tarefa do LexFlow.
    */
   if (
-    tag.isTagged &&
-    !existingTask
-  ) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
-  }
-
-  /*
-   * Só sincronizamos compromissos do
-   * LexFlow: eventos com a marca do
-   * LexFlow ou ligados a uma Task que
-   * nasceu no LexFlow (versões antigas
-   * publicavam sem a marca).
-   *
-   * Eventos pessoais criados direto no
-   * Google nunca viram Tasks: a agenda
-   * do escritório é vista por toda a
-   * equipe.
-   */
-  if (
-    !tag.isTagged &&
-    existingTask?.source !==
+    !existingTask ||
+    existingTask.source !==
       TaskSource.LEXFLOW
   ) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
+    return NOTHING;
   }
 
-  /*
-   * Uma conexão Google não pode assumir
-   * uma Task que já está vinculada a
-   * outra conexão do mesmo workspace.
-   */
+  // Tarefa ligada a outra conta Google do escritório.
   if (
-    existingTask
-      ?.googleConnectionId &&
+    existingTask.googleConnectionId &&
     existingTask.googleConnectionId !==
       connection.id
   ) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
+    return NOTHING;
   }
 
-  /* ==========================
-     EVENTO EXCLUÍDO NO GOOGLE
-  ========================== */
-
-  if (
-    event.status ===
-    "cancelled"
-  ) {
-    if (
-      existingTask &&
-      existingTask.status !==
-        TaskStatus.CANCELADA
-    ) {
-      await prisma.task.update({
-        where: {
-          id:
-            existingTask.id,
-        },
-
-        data: {
-          status:
-            TaskStatus.CANCELADA,
-
-          completedAt:
-            null,
-        },
-      });
-
-      return {
-        imported: 0,
-        updated: 0,
-        cancelled: 1,
-        skippedRecurring: 0,
-      };
-    }
-
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
-  }
-
-  /* ==========================
-     EVENTOS ESPECIAIS
-  ========================== */
-
-  /*
-   * Nesta primeira versão
-   * ignoramos aniversário,
-   * working location,
-   * focus time etc.
-   */
-  if (
-    event.eventType &&
-    event.eventType !==
-      "default"
-  ) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
-  }
-
-  /* ==========================
-     RECORRÊNCIA
-  ========================== */
-
-  /*
-   * Task ainda não possui
-   * regra de recorrência.
-   *
-   * Por isso não transformamos
-   * uma reunião semanal do Google
-   * em uma única Task incorreta.
-   */
+  // A tarefa não tem recorrência: uma série do Google não vira uma só.
   if (
     event.recurringEventId ||
     (
@@ -638,11 +506,28 @@ async function applyGoogleEvent(
     )
   ) {
     return {
-      imported: 0,
       updated: 0,
-      cancelled: 0,
       skippedRecurring: 1,
     };
+  }
+
+  // Vence a versão mais recente.
+  const googleUpdatedAt =
+    event.updated
+      ? new Date(
+          event.updated,
+        )
+      : null;
+
+  if (
+    googleUpdatedAt &&
+    !Number.isNaN(
+      googleUpdatedAt.getTime(),
+    ) &&
+    googleUpdatedAt.getTime() <=
+      existingTask.updatedAt.getTime()
+  ) {
+    return NOTHING;
   }
 
   const dates =
@@ -651,125 +536,27 @@ async function applyGoogleEvent(
     );
 
   if (!dates) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
+    return NOTHING;
   }
 
-  const title =
-    event.summary?.trim() ||
-    "Compromisso do Google Agenda";
+  await prisma.task.update({
+    where: {
+      id:
+        existingTask.id,
+    },
 
-  const description =
-    event.description?.trim() ||
-    null;
-
-  const location =
-    event.location?.trim() ||
-    null;
-
-  /* ==========================
-     ATUALIZA TASK EXISTENTE
-  ========================== */
-
-  if (existingTask) {
-    await prisma.task.update({
-      where: {
-        id:
-          existingTask.id,
-      },
-
-      data: {
-        title,
-
-        description,
-
-        location,
-
-        startsAt:
-          dates.startsAt,
-
-        endsAt:
-          dates.endsAt,
-
-        dueDate:
-          dates.dueDate,
-
-        googleConnectionId:
-          connection.id,
-
-        googleCalendarId:
-          connection.calendarId,
-
-        googleEventId:
-          event.id,
-
-        /*
-         * Se nasceu no Google,
-         * uma eventual restauração
-         * do evento reabre a tarefa.
-         *
-         * Se nasceu no LexFlow,
-         * preservamos o status
-         * interno.
-         */
-        status:
-          existingTask.source ===
-            TaskSource.GOOGLE_CALENDAR &&
-          existingTask.status ===
-            TaskStatus.CANCELADA
-            ? TaskStatus.PENDENTE
-            : existingTask.status,
-      },
-    });
-
-    return {
-      imported: 0,
-      updated: 1,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
-  }
-
-  /* ==========================
-     NOVO EVENTO EXTERNO
-  ========================== */
-
-  if (
-    !isInsideImportWindow(
-      dates.dueDate,
-    )
-  ) {
-    return {
-      imported: 0,
-      updated: 0,
-      cancelled: 0,
-      skippedRecurring: 0,
-    };
-  }
-
-  await prisma.task.create({
     data: {
-      workspaceId:
-        connection.workspaceId,
+      title:
+        event.summary?.trim() ||
+        existingTask.title,
 
-      title,
+      description:
+        event.description?.trim() ||
+        null,
 
-      description,
-
-      location,
-
-      type:
-        TaskType.OUTRO,
-
-      status:
-        TaskStatus.PENDENTE,
-
-      source:
-        TaskSource.GOOGLE_CALENDAR,
+      location:
+        event.location?.trim() ||
+        null,
 
       startsAt:
         dates.startsAt,
@@ -792,9 +579,7 @@ async function applyGoogleEvent(
   });
 
   return {
-    imported: 1,
-    updated: 0,
-    cancelled: 0,
+    updated: 1,
     skippedRecurring: 0,
   };
 }
@@ -866,6 +651,41 @@ async function pullGoogleChanges(
   syncToken:
     string | null,
 ) {
+  /*
+   * Eventos ligados a tarefas desta conexão. Versões antigas publicavam
+   * sem a marca do LexFlow; os demais eventos sem marca são pessoais e
+   * são pulados sem consultar o banco (a primeira leitura percorre a
+   * agenda inteira da pessoa).
+   */
+  const linkedTasks =
+    await prisma.task.findMany({
+      where: {
+        workspaceId:
+          connection.workspaceId,
+
+        googleConnectionId:
+          connection.id,
+
+        googleEventId: {
+          not:
+            null,
+        },
+      },
+
+      select: {
+        googleEventId:
+          true,
+      },
+    });
+
+  const linkedEventIds =
+    new Set(
+      linkedTasks.map(
+        (task) =>
+          task.googleEventId,
+      ),
+    );
+
   let pageToken:
     string | undefined;
 
@@ -873,13 +693,7 @@ async function pullGoogleChanges(
     string | null =
       null;
 
-  let imported =
-    0;
-
   let updated =
-    0;
-
-  let cancelled =
     0;
 
   let skippedRecurring =
@@ -891,10 +705,7 @@ async function pullGoogleChanges(
         calendarId:
           connection.calendarId,
 
-        /*
-         * Não expandimos recorrências
-         * nesta primeira versão.
-         */
+        // Recorrências não são expandidas.
         singleEvents:
           false,
 
@@ -911,28 +722,33 @@ async function pullGoogleChanges(
           undefined,
       });
 
-    const events =
-      response.data.items ??
-      [];
-
     for (
       const event
-      of events
+      of response.data.items ??
+        []
     ) {
+      if (
+        !event.id ||
+        (
+          !getLexFlowEventTag(
+            event,
+          ).isTagged &&
+          !linkedEventIds.has(
+            event.id,
+          )
+        )
+      ) {
+        continue;
+      }
+
       const result =
         await applyGoogleEvent(
           connection,
           event,
         );
 
-      imported +=
-        result.imported;
-
       updated +=
         result.updated;
-
-      cancelled +=
-        result.cancelled;
 
       skippedRecurring +=
         result.skippedRecurring;
@@ -956,9 +772,7 @@ async function pullGoogleChanges(
   );
 
   return {
-    imported,
     updated,
-    cancelled,
     skippedRecurring,
     nextSyncToken,
   };
@@ -992,6 +806,10 @@ function buildGoogleEvent(
       location:
         task.location ??
         undefined,
+
+      // Um evento apagado no Google volta enquanto a tarefa estiver ativa.
+      status:
+        "confirmed",
 
       extendedProperties: {
         private: {
@@ -1461,13 +1279,7 @@ export async function syncGoogleCalendar(
       connection,
     );
 
-  let imported =
-    0;
-
   let updated =
-    0;
-
-  let cancelled =
     0;
 
   let skippedRecurring =
@@ -1483,65 +1295,44 @@ export async function syncGoogleCalendar(
   if (
     connection.syncFromGoogle
   ) {
+    let result;
+
     try {
-      const result =
+      result =
         await pullGoogleChanges(
           connection,
           calendar,
           connection.syncToken,
         );
-
-      imported =
-        result.imported;
-
-      updated =
-        result.updated;
-
-      cancelled =
-        result.cancelled;
-
-      skippedRecurring =
-        result.skippedRecurring;
-
-      nextSyncToken =
-        result.nextSyncToken;
     } catch (error) {
       /*
-       * O Google exige nova
-       * sincronização completa
-       * quando o syncToken expira.
+       * O Google exige nova leitura completa quando o syncToken vence.
        */
       if (
-        connection.syncToken &&
-        isSyncTokenExpired(
+        !connection.syncToken ||
+        !isSyncTokenExpired(
           error,
         )
       ) {
-        const result =
-          await pullGoogleChanges(
-            connection,
-            calendar,
-            null,
-          );
-
-        imported =
-          result.imported;
-
-        updated =
-          result.updated;
-
-        cancelled =
-          result.cancelled;
-
-        skippedRecurring =
-          result.skippedRecurring;
-
-        nextSyncToken =
-          result.nextSyncToken;
-      } else {
         throw error;
       }
+
+      result =
+        await pullGoogleChanges(
+          connection,
+          calendar,
+          null,
+        );
     }
+
+    updated =
+      result.updated;
+
+    skippedRecurring =
+      result.skippedRecurring;
+
+    nextSyncToken =
+      result.nextSyncToken;
   }
 
   /* ==========================
@@ -1577,9 +1368,7 @@ export async function syncGoogleCalendar(
   });
 
   return {
-    imported,
     updated,
-    cancelled,
     exported,
     skippedRecurring,
   };

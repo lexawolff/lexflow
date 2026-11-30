@@ -107,7 +107,10 @@ export default async function IntegracoesPage({
         : params.google ===
           "error"
           ? "Não foi possível concluir a conexão com o Google Agenda."
-          : null;
+          : params.google ===
+            "missing_scope"
+            ? "A permissão para ver e editar os eventos da agenda não foi marcada na tela do Google. Conecte de novo e deixe essa opção marcada."
+            : null;
 
   return (
     <AppShell>

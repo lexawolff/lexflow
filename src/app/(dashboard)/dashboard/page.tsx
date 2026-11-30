@@ -1,5 +1,9 @@
 import Link from "next/link";
 
+import {
+  officeDateTimeToUtc,
+} from "@/lib/format/date";
+
 import type {
   ReactNode,
 } from "react";
@@ -147,8 +151,9 @@ function shiftDateKey(
 function localDateStart(
   dateKey: string,
 ) {
-  return new Date(
-    `${dateKey}T00:00:00-03:00`,
+  return officeDateTimeToUtc(
+    dateKey,
+    "00:00",
   );
 }
 

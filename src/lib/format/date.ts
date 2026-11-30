@@ -6,6 +6,45 @@
 export const OFFICE_TIME_ZONE = "America/Sao_Paulo";
 
 /*
+ * Data e hora do relógio do escritório ("2026-11-30" e "14:30") convertidas
+ * para o instante real. Segue as regras do fuso, inclusive horário de verão,
+ * se ele voltar; um deslocamento fixo de -03:00 deixaria de valer.
+ */
+export function officeDateTimeToUtc(
+  dateKey: string,
+  time: string,
+): Date {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const wallClock = Date.UTC(year, month - 1, day, hour, minute);
+
+  // Diferença entre o relógio do escritório e o UTC naquele instante.
+  const offsetAt = (instant: number) => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: OFFICE_TIME_ZONE,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).formatToParts(new Date(instant));
+    const part = (type: string) =>
+      Number(parts.find((item) => item.type === type)?.value);
+
+    return (
+      Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute")) -
+      instant
+    );
+  };
+
+  // A segunda passada acerta horários perto de uma mudança de fuso.
+  const firstGuess = wallClock - offsetAt(wallClock);
+
+  return new Date(wallClock - offsetAt(firstGuess));
+}
+
+/*
  * Momentos (criado em, enviado em, histórico): horário de São Paulo.
  */
 const ptBR = new Intl.DateTimeFormat("pt-BR", {
