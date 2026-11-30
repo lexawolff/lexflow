@@ -635,3 +635,22 @@ test('dados de cobrança: ao salvar, o cliente do Asaas é atualizado; recusa vi
   const down = loadBilling({ updateError: new AsaasError('x', 503, []) });
   assert.match(plain(await down.save({ name: 'X', taxId: '11222333000181' })).message, /não foi possível atualizá-los no Asaas agora/);
 });
+
+// ---------- Domínio principal: apresentação; o resto vai ao sistema ----------
+test('domínio principal: página de vendas e documentos ficam nele; o resto vai para o app', () => {
+  const hosts = load('lib/site-hosts.ts', ['getPublicSiteOrigin', 'getPublicSiteRedirect', 'isPublicSiteHost']);
+  const APP = 'https://app.lexflowjuridico.com.br';
+  const go = (url) => hosts.getPublicSiteRedirect(new URL(url), APP)?.toString() ?? null;
+  assert.equal(hosts.getPublicSiteOrigin(APP), 'https://lexflowjuridico.com.br');
+  assert.equal(hosts.getPublicSiteOrigin('http://localhost:3000'), null, 'no computador, nada muda');
+  assert.equal(go('https://lexflowjuridico.com.br/'), null);
+  assert.equal(go('https://lexflowjuridico.com.br/privacidade'), null);
+  assert.equal(go('https://lexflowjuridico.com.br/termos'), null);
+  assert.equal(go('https://www.lexflowjuridico.com.br/termos'), 'https://lexflowjuridico.com.br/termos', 'sem www');
+  assert.equal(go('https://lexflowjuridico.com.br/login?next=%2Fagenda'), 'https://app.lexflowjuridico.com.br/login?next=%2Fagenda');
+  assert.equal(go('https://lexflowjuridico.com.br/dashboard'), 'https://app.lexflowjuridico.com.br/dashboard');
+  assert.equal(go('https://app.lexflowjuridico.com.br/dashboard'), null, 'o sistema segue igual');
+  assert.equal(go('https://outro-site.com.br/'), null);
+  assert.equal(hosts.isPublicSiteHost(new URL('https://lexflowjuridico.com.br/'), APP), true);
+  assert.equal(hosts.isPublicSiteHost(new URL('https://app.lexflowjuridico.com.br/'), APP), false);
+});

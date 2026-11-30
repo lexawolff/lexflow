@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 
 type LandingPageProps = {
+  // Endereço do sistema: a página também é servida no domínio principal.
+  appUrl: string;
   // Cadastro público aberto: os botões levam ao teste grátis.
   signupOpen: boolean;
   trialDays: number;
@@ -98,6 +100,7 @@ const SECURITY = [
 ];
 
 export function LandingPage({
+  appUrl,
   signupOpen,
   trialDays,
   monthlyPrice,
@@ -110,7 +113,7 @@ export function LandingPage({
 }: LandingPageProps) {
   // Com o cadastro fechado, os botões principais viram contato.
   const ctaHref = signupOpen
-    ? "/cadastro"
+    ? `${appUrl}/cadastro`
     : `mailto:${contactEmail}?subject=${encodeURIComponent("Quero conhecer o LexFlow")}`;
   const ctaLabel = signupOpen
     ? `Começar teste grátis de ${trialDays} dias`
@@ -176,7 +179,7 @@ export function LandingPage({
 
           <div className="flex items-center gap-2">
             <Link
-              href="/login"
+              href={`${appUrl}/login`}
               className="inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10 hover:text-white"
             >
               Entrar

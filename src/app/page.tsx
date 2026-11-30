@@ -23,6 +23,14 @@ import {
 } from "@/lib/auth";
 
 import {
+  getAppUrl,
+} from "@/lib/email";
+
+import {
+  getPublicSiteOrigin,
+} from "@/lib/site-hosts";
+
+import {
   BILLING_OPTIONS,
   PLAN_MAX_USERS,
 } from "@/lib/plans";
@@ -41,6 +49,12 @@ export const metadata: Metadata = {
   robots: {
     index: true,
     follow: true,
+  },
+  // Endereço oficial: o domínio principal (a mesma página existe no app.).
+  alternates: {
+    canonical:
+      getPublicSiteOrigin(process.env.APP_URL ?? "") ??
+      undefined,
   },
 };
 
@@ -69,6 +83,7 @@ export default async function HomePage() {
 
   return (
     <LandingPage
+      appUrl={getAppUrl()}
       signupOpen={isSignupEnabled()}
       trialDays={TRIAL_DAYS}
       monthlyPrice={formatPrice(monthly)}
