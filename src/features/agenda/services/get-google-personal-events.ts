@@ -107,17 +107,6 @@ export async function getGooglePersonalEvents({
 
     const calendar = createCalendarApi(connection.refreshTokenEncrypted);
 
-    // A cor da agenda é opcional: sem ela, usa a cor padrão do Google.
-    const calendarColor = withTimeout(
-      calendar.calendarList.get({
-        calendarId: connection.calendarId,
-        fields: "backgroundColor",
-      }),
-      GOOGLE_TIMEOUT_MS,
-    )
-      .then((entry) => entry.data.backgroundColor ?? null)
-      .catch(() => null);
-
     const response = await withTimeout(
       calendar.events.list({
         calendarId: connection.calendarId,
@@ -133,10 +122,8 @@ export async function getGooglePersonalEvents({
       GOOGLE_TIMEOUT_MS,
     );
 
-    const color = await calendarColor;
-
     const events = (response.data.items ?? [])
-      .map((event) => toGoogleAgendaEvent(event, linkedEventIds, color))
+      .map((event) => toGoogleAgendaEvent(event, linkedEventIds))
       .filter((event): event is GoogleAgendaEvent => event !== null);
 
     return { status: "ok", events };

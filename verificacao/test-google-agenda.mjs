@@ -234,10 +234,11 @@ const timedEvent = (extra = {}) => ({ id: 'g1', status: 'confirmed', summary: 'R
 
 test('Google na agenda: evento pessoal aparece no horário de São Paulo; os do LexFlow e os especiais não repetem', () => {
   const none = new Set();
-  assert.deepEqual(plainValue(googleEvents.toGoogleAgendaEvent(timedEvent(), none, '#16A765')), { id: 'g1', title: 'Reunião', dateKey: '2026-12-02', time: '14:30', htmlLink: 'https://www.google.com/calendar/event?eid=1', color: '#16a765' }, 'sem cor própria, usa a da agenda');
+  assert.deepEqual(plainValue(googleEvents.toGoogleAgendaEvent(timedEvent(), none)), { id: 'g1', title: 'Reunião', dateKey: '2026-12-02', time: '14:30', htmlLink: 'https://www.google.com/calendar/event?eid=1', color: '#039be5' }, 'sem cor própria, a padrão do Google');
   assert.deepEqual(plainValue(googleEvents.toGoogleAgendaEvent({ id: 'g2', summary: ' ', start: { date: '2026-12-03' }, end: { date: '2026-12-04' } }, none)), { id: 'g2', title: '(sem título)', dateKey: '2026-12-03', time: null, htmlLink: null, color: '#039be5' }, 'sem cor nenhuma, a padrão do Google');
-  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ colorId: '11' }), none, '#16a765').color, '#d50000', 'cor do evento vence a da agenda');
-  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent(), none, 'red;background:url(x)').color, '#039be5', 'cor fora do formato é descartada');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ colorId: '11' }), none).color, '#d50000', 'cor escolhida no evento');
+  assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ colorId: '99' }), none).color, '#039be5', 'cor desconhecida vira a padrão');
+  assert.equal(googleEvents.safeColor('red;background:url(x)'), null, 'cor fora do formato é descartada');
   assert.equal(googleEvents.readableTextColor('#f6bf26'), '#1f2937', 'texto escuro na cor Banana');
   assert.equal(googleEvents.readableTextColor('#3f51b5'), '#ffffff', 'texto branco na cor Mirtilo');
   assert.equal(googleEvents.toGoogleAgendaEvent(timedEvent({ extendedProperties: { private: { lexflowTaskId: 't1' } } }), none), null, 'já é compromisso do LexFlow');
@@ -346,7 +347,7 @@ test('importar: relê cada evento no Google, cria o compromisso ligado a ele e i
 function loadPersonal({ connection = { id: 'conn-1', calendarId: 'primary', refreshTokenEncrypted: 'cifrado', syncFromGoogle: true }, list }) {
   return loadModule('features/agenda/services/get-google-personal-events.ts', ['getGooglePersonalEvents'], {
     setTimeout, clearTimeout,
-    createCalendarApi: () => ({ events: { list }, calendarList: { get: async () => ({ data: { backgroundColor: '#16a765' } }) } }),
+    createCalendarApi: () => ({ events: { list } }),
     isGoogleReauthRequired: (error) => error?.message === 'invalid_grant',
     officeDateTimeToUtc: (dateKey) => new Date(`${dateKey}T03:00:00Z`),
     safeErrorSummary: () => ({}),
@@ -362,7 +363,7 @@ test('agenda: eventos do Google lidos na hora; sem conexão, com conexão vencid
   const ok = plainValue(await loadPersonal({ list: async (params) => { assert.equal(params.singleEvents, true); return { data: { items: [timedEvent(), timedEvent({ id: 'importado' })] } }; } }));
   assert.equal(ok.status, 'ok');
   assert.deepEqual(ok.events.map((e) => e.id), ['g1'], 'o importado já aparece como compromisso');
-  assert.equal(ok.events[0].color, '#16a765', 'cor da agenda do Google');
+  assert.equal(ok.events[0].color, '#039be5', 'sem cor própria, a padrão do Google');
 
   assert.equal((await loadPersonal({ connection: null, list: async () => ({ data: {} }) })).status, 'not-connected');
   assert.equal((await loadPersonal({ list: async () => { throw new Error('invalid_grant'); } })).status, 'reauth');

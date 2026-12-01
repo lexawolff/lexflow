@@ -40,7 +40,11 @@ const GOOGLE_EVENT_COLORS: Record<string, string> = {
   "11": "#d50000",
 };
 
-// Cor padrão do Google Agenda (Pavão), quando a agenda não informa outra.
+/*
+ * Cor padrão do Google Agenda (Pavão), para eventos sem cor própria. A cor
+ * da agenda exigiria uma permissão a mais (lista de agendas), que não
+ * pedimos.
+ */
 export const GOOGLE_DEFAULT_COLOR = "#039be5";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
@@ -146,8 +150,6 @@ function startOf(
 export function toGoogleAgendaEvent(
   event: calendar_v3.Schema$Event,
   linkedEventIds: ReadonlySet<string>,
-  // Cor da agenda, usada nos eventos sem cor própria.
-  calendarColor: string | null = null,
 ): GoogleAgendaEvent | null {
   if (!isRegularEvent(event) || isLexFlowEvent(event) || linkedEventIds.has(event.id!)) {
     return null;
@@ -167,7 +169,6 @@ export function toGoogleAgendaEvent(
     htmlLink: event.htmlLink?.startsWith("https://") ? event.htmlLink : null,
     color:
       (event.colorId ? GOOGLE_EVENT_COLORS[event.colorId] : undefined) ??
-      safeColor(calendarColor) ??
       GOOGLE_DEFAULT_COLOR,
   };
 }
