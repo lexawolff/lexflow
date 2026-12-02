@@ -68,11 +68,15 @@ export default function PrivacidadePage() {
             mais de um escritório pelo cadastro público.
           </li>
           <li>
+            <strong>Lista de espera:</strong> nome e e-mail de quem pede, na
+            página inicial, para receber um aviso quando o cadastro abrir.
+          </li>
+          <li>
             <strong>Uso e segurança:</strong> registros de acesso (como data,
             hora e endereço IP, mantidos pelo provedor de autenticação),
             registros de quem visualizou ou copiou senhas Gov.br e histórico
-            de ações no sistema. No cadastro, no login e na recuperação de
-            senha, a verificação contra robôs (Cloudflare Turnstile) analisa o
+            de ações no sistema. No cadastro, no login, na recuperação de
+            senha e na lista de espera, a verificação contra robôs (Cloudflare Turnstile) analisa o
             endereço IP e dados técnicos do navegador apenas para distinguir
             pessoas de programas automatizados.
           </li>
@@ -97,6 +101,11 @@ export default function PrivacidadePage() {
           <li>
             Criar e manter as contas, permitir o login e prestar o serviço
             contratado: execução de contrato (art. 7º, V, da LGPD).
+          </li>
+          <li>
+            Avisar por e-mail, uma única vez, quem entrou na lista de espera:
+            consentimento (art. 7º, I), que pode ser retirado a qualquer
+            momento pelo contato desta política.
           </li>
           <li>
             Proteger as contas, investigar acessos indevidos e prevenir
@@ -268,6 +277,10 @@ export default function PrivacidadePage() {
           <li>
             Cadastros não confirmados: apagados automaticamente cerca de 7 dias
             depois da solicitação.
+          </li>
+          <li>
+            Lista de espera: até 90 dias depois do aviso de abertura ou até um
+            ano depois da inscrição, o que vier primeiro, ou antes, a pedido.
           </li>
           <li>
             Escritórios em teste que não contrataram assinatura: dados, arquivos
