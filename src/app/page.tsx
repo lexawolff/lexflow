@@ -39,6 +39,10 @@ import {
   TRIAL_DAYS,
 } from "@/lib/trial";
 
+import {
+  isTurnstileEnabled,
+} from "@/lib/turnstile";
+
 export const metadata: Metadata = {
   title: {
     absolute: "LexFlow | Gestão para escritórios de advocacia",
@@ -85,6 +89,7 @@ export default async function HomePage() {
     <LandingPage
       appUrl={getAppUrl()}
       signupOpen={isSignupEnabled()}
+      waitlistCaptcha={isTurnstileEnabled()}
       trialDays={TRIAL_DAYS}
       monthlyPrice={formatPrice(monthly)}
       yearlyPrice={formatPrice(yearly)}

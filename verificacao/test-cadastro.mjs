@@ -691,7 +691,7 @@ test('limpeza: percorre todas as páginas e conta falhas', async () => {
   assert.deepEqual(ctx.pages, [1, 2]);
 });
 
-function loadCronRoute(env, cleanup = async () => ({ deleted: 2, failed: 0 })) {
+function loadCronRoute(env, cleanup = async () => ({ deleted: 2, failed: 0 }), waitlist = async () => ({ deleted: 0 })) {
   const { runCronJob } = load('lib/cron-route.ts', ['runCronJob'], {
     process: { env }, createHash, timingSafeEqual,
     NextResponse: { json: (body, init) => ({ body, status: init?.status ?? 200 }) },
@@ -699,6 +699,7 @@ function loadCronRoute(env, cleanup = async () => ({ deleted: 2, failed: 0 })) {
   const { GET } = load('app/api/cron/limpar-cadastros/route.ts', ['GET'], {
     runCronJob,
     deleteExpiredUnconfirmedSignups: cleanup,
+    deleteOldWaitlistEntries: waitlist,
   });
   return (authorization) => GET({ headers: { get: () => authorization ?? null } });
 }
@@ -717,6 +718,9 @@ test('rota de limpeza: exige o segredo e não executa sem ele', async () => {
   assert.equal(runs, 1);
   const failing = loadCronRoute({ CRON_SECRET: 'segredo' }, async () => { throw new Error('falha'); });
   assert.equal((await failing('Bearer segredo')).status, 500);
+  const noWaitlist = await loadCronRoute({ CRON_SECRET: 'segredo' }, cleanup, async () => { throw new Error('falha'); })('Bearer segredo');
+  assert.equal(noWaitlist.body.deleted, 2, 'falha na lista de espera não impede a limpeza');
+  assert.equal(noWaitlist.body.waitlist.deleted, -1);
 });
 
 test('middleware: rota de limpeza não redireciona ao login; o resto de /api continua protegido', () => {
@@ -1071,7 +1075,7 @@ test('rota de exclusão de testes: exige o segredo', async () => {
     process: { env: { CRON_SECRET: 'segredo' } }, createHash, timingSafeEqual,
     NextResponse: { json: (body, init) => ({ body, status: init?.status ?? 200 }) },
   });
-  const { GET } = load('app/api/cron/excluir-testes-vencidos/route.ts', ['GET'], { runCronJob, reconcileAsaasSubscriptions: async () => ({ synced: 0, failed: 0 }), sendTrialDeletionNotices: async () => ({ sent: 0, skipped: 0, failed: 0 }), deleteExpiredTrialWorkspaces: async () => { runs += 1; return { deleted: 0, failed: 0 }; } });
+  const { GET } = load('app/api/cron/excluir-testes-vencidos/route.ts', ['GET'], { runCronJob, sendWaitlistLaunchEmails: async () => ({ sent: 0, failed: 0 }), reconcileAsaasSubscriptions: async () => ({ synced: 0, failed: 0 }), sendTrialDeletionNotices: async () => ({ sent: 0, skipped: 0, failed: 0 }), deleteExpiredTrialWorkspaces: async () => { runs += 1; return { deleted: 0, failed: 0 }; } });
   const call = (authorization) => GET({ headers: { get: () => authorization ?? null } });
   assert.equal((await call('Bearer errado')).status, 401);
   assert.equal(runs, 0);
@@ -1213,6 +1217,7 @@ test('rota diária: falha nos avisos não impede a exclusão de quem já foi avi
     runCronJob,
     reconcileAsaasSubscriptions: async () => { throw new Error('Asaas fora do ar'); },
     sendTrialDeletionNotices: async () => { throw new Error('sem chave'); },
+    sendWaitlistLaunchEmails: async () => { throw new Error('sem chave'); },
     deleteExpiredTrialWorkspaces: async () => { deletions += 1; return { deleted: 2, failed: 0 }; },
   });
   const response = await GET({ headers: { get: () => 'Bearer segredo' } });
@@ -1221,6 +1226,7 @@ test('rota diária: falha nos avisos não impede a exclusão de quem já foi avi
   assert.equal(response.body.notices.failed, -1);
   assert.equal(response.body.reconciliation.failed, -1, 'falha na conferência também não impede');
   assert.equal(response.body.deletion.deleted, 2);
+  assert.equal(response.body.waitlist.failed, -1, 'nem a lista de espera atrapalha a rotina');
 });
 
 // ---------- Ex-assinantes: exclusão 90 dias depois do fim da assinatura ----------

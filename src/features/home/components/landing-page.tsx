@@ -20,11 +20,17 @@ import {
   Wallet,
 } from "lucide-react";
 
+import {
+  WaitlistForm,
+} from "./waitlist-form";
+
 type LandingPageProps = {
   // Endereço do sistema: a página também é servida no domínio principal.
   appUrl: string;
   // Cadastro público aberto: os botões levam ao teste grátis.
   signupOpen: boolean;
+  // Verificação contra robôs na lista de espera.
+  waitlistCaptcha: boolean;
   trialDays: number;
   monthlyPrice: string;
   yearlyPrice: string;
@@ -102,6 +108,7 @@ const SECURITY = [
 export function LandingPage({
   appUrl,
   signupOpen,
+  waitlistCaptcha,
   trialDays,
   monthlyPrice,
   yearlyPrice,
@@ -111,14 +118,14 @@ export function LandingPage({
   maxUsers,
   contactEmail,
 }: LandingPageProps) {
-  // Com o cadastro fechado, os botões principais viram contato.
+  // Com o cadastro fechado, os botões levam à lista de espera, no fim da página.
   const ctaHref = signupOpen
     ? `${appUrl}/cadastro`
-    : `mailto:${contactEmail}?subject=${encodeURIComponent("Quero conhecer o LexFlow")}`;
+    : "#lista-de-espera";
   const ctaLabel = signupOpen
     ? `Começar teste grátis de ${trialDays} dias`
     : "Quero ser avisado quando abrir";
-  const shortCtaLabel = signupOpen ? "Teste grátis" : "Fale conosco";
+  const shortCtaLabel = signupOpen ? "Teste grátis" : "Lista de espera";
 
   const faq = [
     {
@@ -533,7 +540,10 @@ export function LandingPage({
         </section>
 
         {/* ======================= CHAMADA FINAL ======================= */}
-        <section className="px-4 pb-20 sm:px-6">
+        <section
+          id="lista-de-espera"
+          className="scroll-mt-20 px-4 pb-20 sm:px-6"
+        >
           <div className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-slate-950 px-6 py-14 text-center text-white sm:px-12">
             <div
               aria-hidden="true"
@@ -541,22 +551,28 @@ export function LandingPage({
             />
 
             <h2 className="relative mx-auto max-w-2xl text-3xl font-semibold tracking-tight sm:text-4xl">
-              Seu escritório organizado ainda esta semana
+              {signupOpen
+                ? "Seu escritório organizado ainda esta semana"
+                : "Entre na lista de espera"}
             </h2>
 
             <p className="relative mx-auto mt-4 max-w-xl text-lg text-slate-300">
               {signupOpen
                 ? `Teste o LexFlow por ${trialDays} dias, com todos os recursos e sem cartão de crédito.`
-                : "O cadastro de novos escritórios abre em breve. Deixe seu contato e avisamos você."}
+                : "O cadastro de novos escritórios abre em breve. Deixe seu contato e avisaremos você."}
             </p>
 
-            <a
-              href={ctaHref}
-              className="relative mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-7 text-base font-semibold text-slate-950 transition hover:bg-slate-100"
-            >
-              {ctaLabel}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </a>
+            {signupOpen ? (
+              <a
+                href={ctaHref}
+                className="relative mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-7 text-base font-semibold text-slate-950 transition hover:bg-slate-100"
+              >
+                {ctaLabel}
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </a>
+            ) : (
+              <WaitlistForm captcha={waitlistCaptcha} />
+            )}
           </div>
         </section>
       </main>

@@ -1133,6 +1133,17 @@ model SignupTaxIdClaim {
   @@index([workspaceId])
 }
 
+// Lista de espera da página inicial: aviso de abertura do cadastro.
+model WaitlistEntry {
+  id         String    @id @default(uuid())
+  name       String
+  email      String    @unique
+  createdAt  DateTime  @default(now())
+  notifiedAt DateTime?
+
+  @@index([notifiedAt, createdAt])
+}
+
 // Auditoria de credenciais: somente identificadores e ações, nunca valores.
 enum AuditAction {
   GOV_PASSWORD_RELEASED_FOR_REVEAL

@@ -3,6 +3,10 @@ import type {
 } from "next/server";
 
 import {
+  sendWaitlistLaunchEmails,
+} from "@/features/home/services/waitlist";
+
+import {
   deleteExpiredTrialWorkspaces,
 } from "@/features/settings/services/delete-expired-trials";
 
@@ -25,7 +29,7 @@ export function GET(
 ) {
   return runCronJob(
     request,
-    "conferir assinaturas, avisar e excluir testes vencidos",
+    "conferir assinaturas, avisar e excluir testes vencidos e avisar a lista de espera",
     async () => {
       // Primeiro confere pagamentos: quem pagou não recebe aviso nem é apagado.
       const reconciliation = await reconcileAsaasSubscriptions().catch(() => {
@@ -39,10 +43,19 @@ export function GET(
         return { sent: 0, skipped: 0, failed: -1 };
       });
 
+      const deletion = await deleteExpiredTrialWorkspaces();
+
+      // Por último: o aviso de abertura demora (um e-mail por vez).
+      const waitlist = await sendWaitlistLaunchEmails().catch(() => {
+        console.error("Falha ao avisar a lista de espera.");
+        return { sent: 0, failed: -1 };
+      });
+
       return {
         reconciliation,
         notices,
-        deletion: await deleteExpiredTrialWorkspaces(),
+        deletion,
+        waitlist,
       };
     },
   );
