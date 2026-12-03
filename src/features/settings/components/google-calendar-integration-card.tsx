@@ -373,14 +373,8 @@ export function GoogleCalendarIntegrationCard({
             </p>
 
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Conecte uma conta para enviar compromissos do LexFlow ao Google Agenda e receber as alterações feitas neles pelo calendário. Seus eventos pessoais não são trazidos para o LexFlow.
+              Conecte uma conta para enviar compromissos do LexFlow ao Google Agenda e receber as alterações feitas neles pelo calendário. Seus eventos pessoais aparecem só para você e não são gravados, a menos que você escolha importar algum.
             </p>
-
-            {email ? (
-              <p className="mt-3 text-xs text-muted-foreground">
-                Última conta utilizada: {email}
-              </p>
-            ) : null}
           </div>
         </div>
       )}

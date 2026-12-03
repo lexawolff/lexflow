@@ -94,6 +94,7 @@ async function changeMember(
           data: {
             syncFromGoogle: false,
             syncToGoogle: false,
+            googleAccountEmail: null,
             refreshTokenEncrypted: "",
             syncToken: null,
             watchChannelId: null,

@@ -205,6 +205,7 @@ test('desconectar: a chave do Google é apagada, mesmo se a revogação falhar',
   });
   assert.equal((await disconnectGoogleCalendarAction()).success, true);
   assert.equal(updates[0].refreshTokenEncrypted, '');
+  assert.equal(updates[0].googleAccountEmail, null);
   assert.equal(updates[0].syncFromGoogle, false);
   assert.equal(updates[0].syncToGoogle, false);
 });

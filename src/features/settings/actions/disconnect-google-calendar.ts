@@ -108,6 +108,10 @@ export async function disconnectGoogleCalendarAction(): Promise<DisconnectGoogle
       },
 
       data: {
+        // Só identificava a conta conectada.
+        googleAccountEmail:
+          null,
+
         // Sem a chave, o LexFlow não acessa mais a conta, mesmo que a
         // revogação no Google tenha falhado.
         refreshTokenEncrypted:

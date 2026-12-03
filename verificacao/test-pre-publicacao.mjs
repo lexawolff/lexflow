@@ -88,7 +88,7 @@ function team({requesterRole='OWNER',targetRole='LAWYER',work=0,owners=2,self=fa
       update:async q=>{assert.equal(q.where.workspaceId,'w');effects.push('role-update');},
       delete:async q=>{assert.equal(q.where.workspaceId,'w');if(failDelete)throw Error('fail');effects.push('delete');}},
     workItem:{count:async q=>{assert.equal(q.where.assignedToMembershipId,'target');return work;}},
-    googleCalendarConnection:{updateMany:async q=>{assert.equal(q.where.workspaceId,'w');assert.equal(q.where.userId,'other');assert.equal(q.data.refreshTokenEncrypted,'');assert.equal(q.data.syncToGoogle,false);assert.equal(q.data.syncFromGoogle,false);effects.push('disconnect');}},
+    googleCalendarConnection:{updateMany:async q=>{assert.equal(q.where.workspaceId,'w');assert.equal(q.where.userId,'other');assert.equal(q.data.refreshTokenEncrypted,'');assert.equal(q.data.googleAccountEmail,null);assert.equal(q.data.syncToGoogle,false);assert.equal(q.data.syncFromGoogle,false);effects.push('disconnect');}},
   };
   const deps={UserRole,hasPermission:(r,p)=>p==='TEAM_MANAGE'&&['OWNER','ADMIN'].includes(r),
     requireWorkspacePermission:async()=>({workspace:{id:'w'},membership:{userId:'actor',role:'OWNER'}}),
