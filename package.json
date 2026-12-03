@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"verificacao/test-*.mjs\"",
     "db:producao": "node scripts/migrar-producao.mjs",
+    "copia": "node scripts/copia-seguranca.mjs criar",
+    "copia:conferir": "node scripts/copia-seguranca.mjs conferir",
     "postinstall": "prisma generate"
   },
   "dependencies": {

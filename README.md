@@ -43,6 +43,8 @@ Requer **Node 22** (veja `.nvmrc`; com nvm-windows: `nvm use 22.14.0`).
 | `npm run typecheck` | checagem de tipos (TypeScript) |
 | `npm test` | todos os testes de `verificacao/` |
 | `npx prisma migrate deploy` | aplica migrations pendentes no banco de testes |
+| `npm run copia` | cria uma cópia de segurança cifrada do banco de produção |
+| `npm run copia:conferir` | confere se a cópia mais nova abre e está completa |
 | `npm run db:producao` | aplica migrations pendentes no banco de produção (pede confirmação) |
 
 ## Testes
@@ -74,6 +76,25 @@ Roda todos os arquivos `verificacao/test-*.mjs`. Requer Node 22.13 ou superior
   (`npm run db:producao`), antes do push na `main`.
 - O Google Agenda fica desligado nos testes: desconectar uma conta no ambiente
   de testes também a desconecta em produção (a autorização é a mesma).
+
+## Cópia de segurança
+
+`npm run copia` lê o banco de produção, sem alterar nada, e grava um arquivo
+cifrado em `Documentos/LexFlow-copias` com os dados, as contas de login e os
+documentos. Depois de gravar, o comando abre o arquivo e confere as contagens.
+
+- A chave (`BACKUP_KEY`) é criada na primeira cópia, no `.env.producao`. Sem
+  ela a cópia não abre. Para ler as senhas Gov.br e os tokens guardados na
+  cópia também é preciso ter `ENCRYPTION_KEY` e `APP_ENCRYPTION_KEY`.
+- Cópias com mais de 90 dias são apagadas na cópia seguinte; as 7 mais novas
+  sempre ficam.
+- Para restaurar, crie um projeto Supabase vazio, aplique as migrations nele e
+  rode, com os dados do projeto novo em um arquivo `.env` à parte:
+  ```bash
+  node scripts/copia-seguranca.mjs restaurar ARQUIVO.copia --destino=.env.novo
+  ```
+  O comando recusa um destino que já tenha dados. Se a cópia for mais antiga
+  que a última migration, aplique só as migrations que existiam na época.
 
 ## Banco de dados
 
