@@ -13,6 +13,7 @@ import {
 
 import {
   getLegalProvider,
+  LEGAL_CONTACT_EMAIL,
   SUBPROCESSORS,
 } from "@/features/legal/legal-info";
 
@@ -173,7 +174,8 @@ export default function PrivacidadePage() {
           </li>
           <li>
             os eventos da agenda principal (permissão
-            &quot;calendar.events&quot;): o LexFlow cria, altera e exclui os
+            &quot;calendar.events&quot;): título, descrição, local, datas,
+            horários, situação, cor e link. O LexFlow cria, altera e exclui os
             eventos dos compromissos do escritório e lê a lista de eventos da
             agenda para encontrar mudanças nesses mesmos eventos. Nos eventos
             criados pelo LexFlow, alterações de título, descrição, local e
@@ -181,6 +183,11 @@ export default function PrivacidadePage() {
             correspondente.
           </li>
         </LegalList>
+
+        <p>
+          O LexFlow não cria dados agregados nem anonimizados a partir dos
+          dados do Google.
+        </p>
 
         <p>
           <strong>Eventos criados diretamente no Google:</strong> aparecem na
@@ -211,10 +218,28 @@ export default function PrivacidadePage() {
         </p>
 
         <p>
-          <strong>Armazenamento e exclusão:</strong> a chave de acesso
-          fornecida pelo Google é guardada cifrada (AES-256-GCM). Ao
-          desconectar, o LexFlow revoga a autorização no Google e apaga essa
-          chave. A permissão também pode ser removida a qualquer momento em{" "}
+          <strong>Proteção:</strong> a comunicação com o Google e com o
+          LexFlow usa HTTPS, a chave de acesso fornecida pelo Google é guardada
+          cifrada (AES-256-GCM) e o acesso aos dados é limitado por conta, por
+          função e por escritório. As demais medidas estão na seção 9.
+        </p>
+
+        <p>
+          <strong>Tempo de guarda e exclusão:</strong> a chave de acesso e o
+          e-mail da conta Google ficam guardados até a pessoa desconectar a
+          integração. Ao desconectar, o LexFlow pede ao Google a revogação da
+          autorização e apaga a chave e o e-mail. Os códigos que ligam os
+          compromissos aos eventos do Google permanecem, para não duplicar
+          eventos em uma nova conexão, até a exclusão do compromisso ou dos
+          dados do escritório (seção 8). Para pedir a exclusão antes, escreva
+          para{" "}
+          <a
+            href={`mailto:${LEGAL_CONTACT_EMAIL}`}
+            className="text-primary underline"
+          >
+            {LEGAL_CONTACT_EMAIL}
+          </a>
+          . A permissão também pode ser removida a qualquer momento em{" "}
           <a
             href="https://myaccount.google.com/permissions"
             className="text-primary underline"
@@ -301,8 +326,9 @@ export default function PrivacidadePage() {
             proprietário cerca de 30 e 7 dias antes.
           </li>
           <li>
-            Chave de acesso ao Google Agenda: até a pessoa desconectar a
-            integração, quando é apagada e a autorização é revogada no Google.
+            Chave de acesso e e-mail da conta do Google Agenda: até a pessoa
+            desconectar a integração, quando são apagados e a revogação da
+            autorização é pedida ao Google (detalhes na seção 5).
           </li>
           <li>
             Registros de segurança e de acesso: pelo tempo necessário para
