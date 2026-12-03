@@ -12,6 +12,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"verificacao/test-*.mjs\"",
+    "db:producao": "node scripts/migrar-producao.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {

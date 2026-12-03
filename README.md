@@ -42,7 +42,8 @@ Requer **Node 22** (veja `.nvmrc`; com nvm-windows: `nvm use 22.14.0`).
 | `npm run lint` | ESLint |
 | `npm run typecheck` | checagem de tipos (TypeScript) |
 | `npm test` | todos os testes de `verificacao/` |
-| `npx prisma migrate deploy` | aplica migrations pendentes |
+| `npx prisma migrate deploy` | aplica migrations pendentes no banco de testes |
+| `npm run db:producao` | aplica migrations pendentes no banco de produção (pede confirmação) |
 
 ## Testes
 
@@ -55,6 +56,24 @@ npm test
 
 Roda todos os arquivos `verificacao/test-*.mjs`. Requer Node 22.13 ou superior
 (`test-audit.mjs` e `test-gov-ui.mjs` usam `stripTypeScriptTypes`).
+
+## Ambientes
+
+| Ambiente | Onde roda | Banco | Variáveis |
+|---|---|---|---|
+| Produção | Vercel | projeto Supabase de produção | painel da Vercel |
+| Testes | este computador | projeto Supabase de testes | `.env` |
+
+- O `.env` do computador aponta só para o projeto de testes. Ele usa chaves de
+  criptografia próprias, o Asaas de testes (sandbox) e não envia e-mails.
+- `.env.producao` guarda as variáveis de produção, inclusive as chaves de
+  criptografia. Só o `npm run db:producao` lê esse arquivo. Nunca versione, e
+  mantenha uma cópia segura fora do computador.
+- Uma migration nova vai primeiro para o banco de testes
+  (`npx prisma migrate deploy`) e depois para o de produção
+  (`npm run db:producao`), antes do push na `main`.
+- O Google Agenda fica desligado nos testes: desconectar uma conta no ambiente
+  de testes também a desconecta em produção (a autorização é a mesma).
 
 ## Banco de dados
 
